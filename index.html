@@ -481,10 +481,10 @@ function Coin({ id, face, mode, ms }) {
     </div></div></div>;
 }
 
-/* Everyone's money after each shared toss. Up to 8 lines get their own color; in a bigger
+/* Everyone's money after each round. Up to 8 lines get their own color; in a bigger
    class only you and the current top 3 stand out and the rest stay in the background. */
 const LINE_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
-function WealthChart({ L, lang, rounds, players, me, S, upTo, solo }) {
+function WealthChart({ L, lang, rounds, players, me, S, upTo }) {
   const el = useRef(null), start = startCents(S.cfg), deduct = S.cfg.penalty === "deduct";
   const ks = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b);
   const series = players.filter(([, p]) => p.playing).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1)).map(([id, p]) => ({ id, name: p.name, me: id === me }))
@@ -523,9 +523,9 @@ function WealthChart({ L, lang, rounds, players, me, S, upTo, solo }) {
   }, [sig, !ks.length]);
   useEffect(() => () => { if (typeof Plotly !== "undefined" && el.current) Plotly.purge(el.current); }, []);
   const key = (k, color, text, bot, bold) => <span key={k}><i className={bot ? "bot" : ""} style={{ borderColor: color }}></i>{bold ? <b>{text}</b> : text}</span>;
-  return <div className="card"><h3>{solo ? L.chart : L.chartAll}</h3>{!ks.length && <p className="muted small">{L.afterFirst}</p>}
+  return <div className="card"><h3>{L.chartAll}</h3>{!ks.length && <p className="muted small">{L.afterFirst}</p>}
     <div ref={el} style={{ height: ks.length ? 300 : 0 }}></div>
-    {ks.length > 0 && !solo && <div className="keys">{few ? series.map(s => key(s.id, s.color, s.me ? s.name + " " + L.you : s.name, s.bot, s.me))
+    {ks.length > 0 && <div className="keys">{few ? series.map(s => key(s.id, s.color, s.me ? s.name + " " + L.you : s.name, s.bot, s.me))
       : [series.some(s => s.me) && key("me", LINE_COLORS[0], L.me1, false, true), key("top", "#e8ecf3", L.top3), key("rest", "#56627f", L.rest)]}</div>}</div>;
 }
 
@@ -869,7 +869,7 @@ function App() {
     else if (!me && wasIn.current) { wasIn.current = false; depart(); if (view === "room") setView("lobby"); }
   });
 
-  // Everyone's money after each shared toss, for the graph
+  // Everyone's money after each round, for the graph
   const graphId = S.gid && conn !== "denied" ? S.gid : null;
   useEffect(() => {
     D.rounds = null;
@@ -887,9 +887,8 @@ function App() {
   const rows = falling ? held.current.rows : liveRows;
   const seq = S.mode === "own" ? (me && me.seq) || "" : S.outcomes || "";
   S.shown = falling && (S.mode === "shared" || (me && me.last && me.last.r === S.last.r)) ? seq.slice(0, -1) : seq;
-  // Shared toss: everyone's lines. Own coin: only your own.
   const solo = S.mode === "own";
-  const graph = inGame && (!solo || (me && me.playing && view === "room")) ? <WealthChart solo={solo} key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} players={solo ? players.filter(([id]) => id === pid) : players} me={me && me.playing ? pid : null} S={solo ? { ...S, bots: null } : S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
+  const graph = inGame ? <WealthChart key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} players={players} me={me && me.playing ? pid : null} S={S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
   const ranking = (limit, pres) => <Ranking L={L} lang={lang} rows={rows} me={pid} start={startCents(S.cfg)} deduct={S.cfg.penalty === "deduct"} limit={limit} presence={pres} />;
   const myRow = rows.find(r => r.id === pid);
   const pickLang = x => { setLang(x); lsSet("lang", x); };
