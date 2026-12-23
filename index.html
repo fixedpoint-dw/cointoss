@@ -45,7 +45,9 @@ p{margin:6px 0}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 input[type=text],input[type=number],input[type=password],select{background:#0b1122;color:var(--text);border:1px solid var(--line);padding:10px 12px;border-radius:10px;font:inherit;max-width:100%}
-input[type=range]{width:100%;accent-color:var(--blue)}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--blue)}
+input,select{font-size:16px!important}  /* below 16px iPhones zoom in on tap */
+button{touch-action:manipulation}
 .row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid #1f2a48}
 .row:last-child{border-bottom:none} .row .t{font-weight:700} .row .d{font-size:12.5px;color:var(--muted)}
 .row>div:first-child{flex:1;min-width:0}
@@ -72,14 +74,35 @@ tr.out{opacity:.65} .r{text-align:right}
 .seq{display:flex;flex-wrap:wrap;gap:4px}
 .seq i{font-style:normal;font-size:11px;font-weight:800;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#24523c;color:#b9f0d0}
 .seq i.T{background:#5c2626;color:#ffd0d0}
-.coin{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;font-size:34px;font-weight:900;margin:4px auto 10px;
-  background:#e2ab35;color:#5d3f05;border:6px solid #c08a1c}
-.coin.T{background:#aab3c5;color:#2c3445;border-color:#8791a6} .coin.wait{opacity:.55}
-.coin.spin{animation:spin .35s linear infinite}
-@keyframes spin{from{transform:rotateY(0)}to{transform:rotateY(360deg)}}
-@media (prefers-reduced-motion:reduce){.coin.spin{animation:none;opacity:.4}}
+.stage{--d:132px;height:196px;position:relative;perspective:900px}
+.stage .shadow{position:absolute;left:50%;bottom:8px;width:calc(var(--d)*.9);height:14px;margin-left:calc(var(--d)*-.45);border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.65),transparent)}
+.stage .lift{position:absolute;left:50%;bottom:20px;width:var(--d);height:var(--d);margin-left:calc(var(--d)/-2);transform-style:preserve-3d}
+.stage .coin3d,.stage .coin3d>*{position:absolute;inset:0;border-radius:50%}
+.stage .coin3d{transform-style:preserve-3d;transform:rotateX(var(--end))}
+.stage .face{backface-visibility:hidden;-webkit-backface-visibility:hidden} .stage .face svg{display:block;width:300%;height:300%;transform:scale(.33333);transform-origin:0 0}
+.stage .edge{background:repeating-conic-gradient(#7a5410 0 2deg,#e9bd55 2deg 4deg)}
+.stage.toss .lift{animation:liftToss var(--ms) both} .stage.toss .coin3d{animation:turn var(--ms) cubic-bezier(.3,.45,.45,1) both}
+.stage.toss .shadow{animation:shade var(--ms) both}
+.stage.air .lift{animation:liftUp .35s cubic-bezier(.2,.7,.4,1) both} .stage.air .coin3d{animation:spin .42s linear infinite}
+.stage.air .shadow{opacity:.3;transform:scale(.6)}
+.stage.drop .lift{animation:liftDrop var(--ms) both} .stage.drop .coin3d{animation:turn var(--ms) cubic-bezier(.25,.5,.5,1) both}
+@keyframes spin{from{transform:rotateX(0)}to{transform:rotateX(360deg)}}
+@keyframes turn{from{transform:rotateX(var(--from))}82%,to{transform:rotateX(var(--end))}}
+@keyframes liftToss{0%{transform:translateY(0) scale(1);animation-timing-function:cubic-bezier(.2,.7,.5,1)}40%{transform:translateY(-38px) scale(1.06);animation-timing-function:cubic-bezier(.5,0,.8,.4)}80%{transform:translateY(0) scale(1)}89%{transform:translateY(-7px)}100%{transform:translateY(0)}}
+@keyframes liftUp{to{transform:translateY(-38px) scale(1.06)}}
+@keyframes liftDrop{0%,25%{transform:translateY(-38px) scale(1.06);animation-timing-function:cubic-bezier(.5,0,.8,.4)}80%{transform:translateY(0) scale(1)}89%{transform:translateY(-7px)}100%{transform:translateY(0)}}
+@keyframes shade{0%,80%,100%{transform:scale(1);opacity:1}40%{transform:scale(.6);opacity:.3}}
+@media (prefers-reduced-motion:reduce){.stage *{animation:none!important}}
+.keys{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:4px}
+.keys span{display:inline-flex;align-items:center;gap:6px} .keys i{width:18px;border-top:3px solid;border-radius:2px} .keys i.bot{border-top-style:dashed}
 .center{text-align:center} .result{font-size:19px;font-weight:800}
 .err{color:#ffb0b0;font-size:13px;min-height:20px}
+@media(max-width:600px){
+  .wrap{padding:12px 10px 40px} .card{padding:14px;border-radius:14px;margin-bottom:10px} .topbar{padding:8px 12px;gap:4px 12px} .topbar nav{gap:8px}
+  h1{font-size:22px} .kv{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:10px 0} .kv>div{padding:8px 10px} .kv .v{font-size:16px}
+  .kv.two{grid-template-columns:1fr 1fr} .stage{--d:108px;height:166px} .link{padding:9px 4px} .btn.sm{padding:10px 14px} .row{gap:10px} .row.stack{flex-wrap:wrap} .row.stack>div:first-child{flex-basis:100%} .row.stack select{width:100%}
+  table{font-size:13.5px} .tag{margin-left:4px;padding:0 6px} .btns .link{padding:9px 4px}
+}
 ol.how{margin:8px 0 0;padding-left:22px} ol.how li{margin-bottom:8px}
 </style>
 </head>
@@ -130,6 +153,7 @@ const BOTS = {
   allin:    { pct: () => 100, name: { en: "All-in Bot", ko: "올인 봇" },
               desc: { en: "Bets everything every time", ko: "매번 전액 베팅" } }
 };
+const TOSS_MS = 1300;        // how long the shared coin takes to land; results stay hidden until then
 const BOT_FLIP_SEC = 3;     // bots' pace in the own-coin mode
 
 const floorOf = cfg => cfg.start;                       // broke below 1% of the start (start $ == 1% in cents)
@@ -306,7 +330,7 @@ en: {
   noBet: "No bet yet for this round.", autoOn: b => `Autotrade is on: ${b} every round.`, tossing: "Tossing…",
   autoNow: b => `Autotrade will bet ${b} this round.`,
   H: "Heads!", T: "Tails!", win: b => `You win ${b}`, lose: b => `You lose ${b}`, zero: "You had no bet",
-  firstToss: "First toss coming up", hist: "Tosses so far", chart: "Your money over time",
+  firstToss: "First toss coming up", hist: "Tosses so far", chart: "Your money over time", chartAll: "Everyone's money over time", top3: "Top 3 now", rest: "Everyone else", me1: "You", afterFirst: "The graph starts after the first toss.",
   invalid: "Enter a number, like 10 or 10%.", negative: "A bet can't be negative.", toobig: "You can't bet more than you have. Set to your maximum.",
   broke: "You're broke", brokeP: "You can keep watching the game and the ranking.", brokePen: { none: "", flag: "Restarting marks your name as restarted.", deduct: "The money you get again is subtracted from your score.", unranked: "If you restart, you are out of the ranking." },
   restart: "Restart", timeUp: "Time's up. Collecting everyone's results…",
@@ -370,7 +394,7 @@ ko: {
   noBet: "이번 라운드에 아직 베팅하지 않았습니다.", autoOn: b => `자동 베팅 중: 라운드마다 ${b}.`, tossing: "던지는 중…",
   autoNow: b => `이번 라운드에 자동으로 ${b}를 베팅합니다.`,
   H: "앞면!", T: "뒷면!", win: b => `${b} 땄습니다`, lose: b => `${b} 잃었습니다`, zero: "베팅하지 않았습니다",
-  firstToss: "곧 첫 동전을 던집니다", hist: "지금까지의 결과", chart: "내 자금 변화",
+  firstToss: "곧 첫 동전을 던집니다", hist: "지금까지의 결과", chart: "내 자금 변화", chartAll: "참가자별 자금 변화", top3: "현재 상위 3명", rest: "다른 참가자", me1: "나", afterFirst: "첫 동전을 던진 뒤부터 그래프가 나타납니다.",
   invalid: "10 또는 10%처럼 숫자를 입력하세요.", negative: "베팅은 음수일 수 없습니다.", toobig: "가진 돈보다 많이 걸 수 없습니다. 최대 금액으로 맞췄습니다.",
   broke: "파산했습니다", brokeP: "게임과 순위는 계속 볼 수 있습니다.", brokePen: { none: "", flag: "재시작하면 이름에 '재시작'이 표시됩니다.", deduct: "다시 받는 돈만큼 점수에서 빠집니다.", unranked: "재시작하면 순위에서 제외됩니다." },
   restart: "재시작", timeUp: "시간 종료. 모두의 결과를 모으는 중입니다…",
@@ -399,7 +423,7 @@ ko: {
 
 /* ================= small UI pieces ================= */
 const Switch = ({ on, set, label }) => <label className="switch"><input type="checkbox" aria-label={label} checked={!!on} onChange={e => set(e.target.checked)} /><span></span></label>;
-const Row = ({ t, d, children }) => <div className="row"><div><div className="t">{t}</div>{d && <div className="d">{d}</div>}</div>{children}</div>;
+const Row = ({ t, d, children, stack }) => <div className={"row " + (stack ? "stack" : "")}><div><div className="t">{t}</div>{d && <div className="d">{d}</div>}</div>{children}</div>;
 const Box = ({ k, v, c }) => <div><div className="k">{k}</div><div className={"v tnum " + (c || "")}>{v}</div></div>;
 const Seq = ({ s }) => <div className="seq">{(s || "").split("").slice(-60).map((o, i) => <i key={i} className={o}>{o}</i>)}</div>;
 
@@ -422,8 +446,8 @@ function Chart({ hist, L, height }) {
       line: { width: 2, color: "#4299e1" }, marker: { size: y.map((_, i) => i === y.length - 1 ? 10 : 5), color: y.map((_, i) => i === y.length - 1 ? "#f56565" : "#4299e1") },
       hovertemplate: L.round + " %{x}<br>$%{y:,.2f}<extra></extra>" }],
       { margin: { l: 60, r: 10, t: 10, b: 40 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#e8ecf3" },
-        xaxis: { title: L.round, gridcolor: "rgba(255,255,255,.08)", zeroline: false, rangemode: "tozero" },
-        yaxis: { tickprefix: "$", gridcolor: "rgba(255,255,255,.08)", zeroline: false, type: log ? "log" : "linear" } },
+        xaxis: { title: L.round, gridcolor: "rgba(255,255,255,.08)", zeroline: false, rangemode: "tozero", fixedrange: true },
+        yaxis: { fixedrange: true, tickprefix: "$", gridcolor: "rgba(255,255,255,.08)", zeroline: false, type: log ? "log" : "linear" } },
       { displayModeBar: false, responsive: true });
   };
   const lastPt = hist[hist.length - 1] || [];
@@ -434,6 +458,95 @@ function Chart({ hist, L, height }) {
   }, [hist.length, lastPt[0], lastPt[1], L]);
   useEffect(() => { const e = el.current; return () => { if (typeof Plotly !== "undefined" && e) Plotly.purge(e); }; }, []);
   return <div ref={el} style={{ height: height || 280 }}></div>;
+}
+
+/* A struck gold coin with two faces and a reeded edge. `id` changes for every toss. */
+const LEAVES = [...Array(9)].map((_, i) => { const a = (118 + i * 15) * Math.PI / 180; return [100 + 52 * Math.cos(a), 104 + 52 * Math.sin(a), 118 + i * 15]; });
+const Face = React.memo(({ f }) => <svg viewBox="0 0 200 200" aria-hidden="true">
+  <defs>
+    <radialGradient id={"gold" + f} cx="36%" cy="28%" r="85%"><stop offset="0" stopColor="#fff3bf" /><stop offset=".3" stopColor="#f0c75a" /><stop offset=".68" stopColor="#c8912a" /><stop offset="1" stopColor="#875a10" /></radialGradient>
+    <linearGradient id={"rim" + f} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff0b0" /><stop offset=".45" stopColor="#c08a24" /><stop offset=".6" stopColor="#8a5c12" /><stop offset="1" stopColor="#f3cf6e" /></linearGradient>
+    <linearGradient id={"rel" + f} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffe9a0" /><stop offset=".5" stopColor="#dba83c" /><stop offset="1" stopColor="#9a6a18" /></linearGradient>
+    <filter id={"emb" + f} x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="1.6" dy="2" stdDeviation="1" floodColor="#4f3405" floodOpacity=".8" /><feDropShadow dx="-1" dy="-1.2" stdDeviation=".5" floodColor="#fff6cf" floodOpacity=".75" /></filter>
+    <path id={"arc" + f} d="M 26 100 A 74 74 0 0 1 174 100" /><path id={"arcb" + f} d="M 19 100 A 81 81 0 0 0 181 100" />
+  </defs>
+  <circle cx="100" cy="100" r="100" fill={`url(#rim${f})`} />
+  <circle cx="100" cy="100" r="97" fill="none" stroke="#6d480c" strokeOpacity=".55" strokeWidth="5" strokeDasharray="1.6 2.4" />
+  <circle cx="100" cy="100" r="92" fill={`url(#gold${f})`} stroke="#7d5410" strokeWidth="1.5" />
+  <circle cx="100" cy="100" r="88.5" fill="none" stroke="#fbe39a" strokeWidth="2.4" strokeDasharray=".1 5.46" strokeLinecap="round" />
+  <g filter={`url(#emb${f})`} fill={`url(#rel${f})`}>
+    {f === "H" ? <g>
+      <path d="M70 152 C76 143 80 137 79 127 C66 121 58 108 59 92 C60 68 77 52 99 52 C117 52 129 62 131 76 C131.5 80 130 83 131 86 C133 92 138 97 139.5 101 C140 103.5 136 104 133.5 104.5 C134.5 107 135.5 109 134 110.5 C133 111.5 133.5 113 133.5 114.5 C133 117 131.5 117 131.5 119 C132 125 128 128 121 127 C115 126.5 112 127 111 131 C110 139 116 146 126 152 C109 159 87 159 70 152 Z" />
+      <g fill="none" stroke="#7a5210" strokeOpacity=".75" strokeWidth="1.7" strokeLinecap="round"><path d="M64 95 C68 74 84 63 104 64" /><path d="M70 105 C71 84 84 73 101 73" /><path d="M78 112 C76 96 84 84 97 82" /><path d="M119 87 C122 85 126 85 128 87" /><path d="M127 114 C130 114 132 114.5 133 114.500" /><path d="M100 96 C95 94 92 98 94 103 C95 106 98 107 100 105" /></g>
+      <circle cx="124" cy="91" r="1.7" fill="#6b470c" />
+      {[[120, 62, 20], [109, 56, 5], [97, 54, -10], [85, 58, -28], [75, 66, -45], [67, 77, -62]].map(([x, y, r]) => <ellipse key={x} cx={x} cy={y} rx="7.5" ry="3" transform={`rotate(${r - 28} ${x} ${y})`} />)}
+    </g> : <g>
+      {LEAVES.map(([x, y, a], i) => <g key={i}><ellipse cx={x} cy={y} rx="9" ry="3.6" transform={`rotate(${a + 60} ${x} ${y})`} /><ellipse cx={200 - x} cy={y} rx="9" ry="3.6" transform={`rotate(${-a - 60} ${200 - x} ${y})`} /></g>)}
+      <text x="100" y="127" fontSize="68" fontWeight="700" textAnchor="middle" fontFamily="Georgia,serif">$</text>
+    </g>}
+  </g>
+  <g fill="#6b450a" stroke="#fff0b8" strokeWidth=".7" paintOrder="stroke">
+    <text fontSize="17" fontWeight="800" letterSpacing="4" fontFamily="Georgia,serif"><textPath href={"#arc" + f} startOffset="50%" textAnchor="middle">{f === "H" ? "HEADS" : "TAILS"}</textPath></text>
+    <text fontSize="15" fontWeight="800" letterSpacing="4"><textPath href={"#arcb" + f} startOffset="50%" textAnchor="middle">{f === "H" ? "앞면" : "뒷면"}</textPath></text>
+  </g>
+  <path d="M30 72 A76 76 0 0 1 92 24 L104 24 A84 84 0 0 0 34 88 Z" fill="#fff" opacity=".22" />
+</svg>);
+// mode: "air" = spinning, result not known yet; "toss" = up and down; "drop" = coming down; "" = at rest
+function Coin({ id, face, mode, ms }) {
+  const end = (mode === "air" ? 0 : -14) + (face === "T" ? 180 : 0);
+  return <div key={id + mode} role="img" aria-label={mode === "air" ? "" : face} className={"stage " + (mode || "")} style={{ "--ms": (ms || 800) + "ms", "--from": (end - (mode === "drop" ? 1080 : 1800)) + "deg", "--end": end + "deg" }}>
+    <div className="shadow"></div><div className="lift"><div className="coin3d">
+      {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(z => <div key={z} className="edge" style={{ transform: `translateZ(${z}px)` }}></div>)}
+      <div className="face" style={{ transform: "translateZ(5px)" }}><Face f="H" /></div><div className="face" style={{ transform: "rotateX(180deg) translateZ(5px)" }}><Face f="T" /></div>
+    </div></div></div>;
+}
+
+/* Everyone's money after each shared toss. Up to 8 lines get their own color; in a bigger
+   class only you and the current top 3 stand out and the rest stay in the background. */
+const LINE_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
+function WealthChart({ L, lang, rounds, players, me, S, upTo }) {
+  const el = useRef(null), start = startCents(S.cfg), deduct = S.cfg.penalty === "deduct";
+  const ks = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b);
+  const series = players.filter(([, p]) => p.playing).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1)).map(([id, p]) => ({ id, name: p.name, me: id === me }))
+    .concat(Object.keys(S.bots || {}).map(k => ({ id: k, bot: true, name: BOTS[k].name[lang] })));
+  const few = series.length <= 8;
+  let c = 1;
+  series.forEach(s => {
+    s.pts = [[0, start]];
+    ks.forEach(r => { const g = rounds["r" + r], v = s.bot ? (g.bots || {})[s.id] : ((g.p || {})[s.id] || [])[1];
+      if (v != null) s.pts.push([r, v - (deduct && !s.bot ? ((g.p[s.id][2] || 0) * start) : 0)]); });
+    s.end = s.pts[s.pts.length - 1][1];
+    s.color = s.me ? LINE_COLORS[0] : few ? LINE_COLORS[(me ? c++ : c++ - 1) % 8] : null;
+  });
+  const best = [...series].sort((a, b) => b.end - a.end);
+  if (!few) series.forEach(s => { s.top = best.indexOf(s) < 3; s.color = s.color || (s.top ? "#e8ecf3" : "#56627f"); });
+  const sig = ks.join() + series.map(s => s.id + s.name + s.end).join() + lang + S.cfg.penalty + S.gid;
+  useEffect(() => {
+    if (!ks.length || typeof Plotly === "undefined" || !el.current) return;
+    const all = series.flatMap(s => s.pts.map(p => p[1])), hi = Math.max(...all), lo = Math.min(...all), fl = floorOf(S.cfg);
+    const log = lo >= 0 && hi / start > 20, Y = v => log ? Math.log10(Math.max(v, fl) / 100) : v / 100;
+    const last = ks[ks.length - 1], span = Math.max(1e-9, Y(hi) - Y(lo)), marks = [];
+    // name the line ends that matter, skipping any that would overlap
+    (series.length <= 4 ? [...best].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0)) : [series.find(s => s.me), ...best.slice(0, few ? 1 : 3)]).forEach(s => {
+      if (s && !marks.includes(s) && marks.every(m => Math.abs(Y(m.end) - Y(s.end)) / span > 0.09)) marks.push(s); });
+    const cut = n => [...n].length > 9 ? [...n].slice(0, 8).join("") + "…" : n, esc = n => n.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    Plotly.react(el.current, [...series].sort((a, b) => (a.me ? 2 : a.top ? 1 : 0) - (b.me ? 2 : b.top ? 1 : 0)).map(s => ({
+      x: s.pts.map(p => p[0]), y: s.pts.map(p => log ? Math.max(p[1], fl) / 100 : p[1] / 100), customdata: s.pts.map(p => fmt(p[1])), name: esc(s.name), mode: "lines+markers",
+      cliponaxis: false, line: { color: s.color, width: s.me ? 3.5 : few || s.top ? 2 : 1, dash: s.bot ? "dot" : "solid" }, marker: { color: s.color, line: { width: 0 }, size: s.pts.map((_, i) => i === s.pts.length - 1 ? (s.me ? 10 : few || s.top ? 8 : 4) : 1) },
+      hovertemplate: "%{customdata}<extra>" + esc(cut(s.name)) + "</extra>", showlegend: false })),
+      { margin: { l: 58, r: 76, t: 10, b: 40 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#9ea8bd" }, dragmode: false, hovermode: few ? "x unified" : "closest",
+        hoverlabel: { bgcolor: "#0b1122", bordercolor: "#263257", font: { color: "#e8ecf3" } },
+        annotations: marks.map(s => ({ x: s.pts[s.pts.length - 1][0], y: Y(s.end), text: s.me ? "<b>" + L.me1 + "</b>" : esc(cut(s.name)), showarrow: false, xanchor: "left", xshift: 8, font: { color: "#e8ecf3", size: 12 } })),
+        xaxis: { title: L.round, range: [0, Math.max(last, 5)], dtick: last > 12 ? undefined : 1, gridcolor: "rgba(255,255,255,.06)", zeroline: false, fixedrange: true },
+        yaxis: { tickprefix: "$", type: log ? "log" : "linear", nticks: 6, gridcolor: "rgba(255,255,255,.08)", zeroline: false, fixedrange: true } },
+      { displayModeBar: false, responsive: true });
+  }, [sig, !ks.length]);
+  useEffect(() => () => { if (typeof Plotly !== "undefined" && el.current) Plotly.purge(el.current); }, []);
+  const key = (k, color, text, bot, bold) => <span key={k}><i className={bot ? "bot" : ""} style={{ borderColor: color }}></i>{bold ? <b>{text}</b> : text}</span>;
+  return <div className="card"><h3>{L.chartAll}</h3>{!ks.length && <p className="muted small">{L.afterFirst}</p>}
+    <div ref={el} style={{ height: ks.length ? 300 : 0 }}></div>
+    {ks.length > 0 && <div className="keys">{few ? series.map(s => key(s.id, s.color, s.me ? s.name + " " + L.you : s.name, s.bot, s.me))
+      : [series.some(s => s.me) && key("me", LINE_COLORS[0], L.me1, false, true), key("top", "#e8ecf3", L.top3), key("rest", "#56627f", L.rest)]}</div>}</div>;
 }
 
 // Shared by both modes: amount / percent, text box and slider
@@ -522,6 +635,8 @@ function OwnCoin({ L, cfg, gid, player, endsAt, now, send, aside }) {
   const log = useRef([]), logFrom = useRef(0), dirty = useRef(false);
   const s = g.current, over = !!endsAt && now() >= endsAt;
   const canAuto = practice || cfg.allowAuto;
+  // Money, graph and text wait until the coin has landed
+  const flying = !!last && Date.now() - last.at < last.ms, cap = flying ? last.was : s.cap;
 
   const save = () => { if (!practice) lsSet("own", JSON.stringify(s)); };
   const flush = () => {
@@ -545,7 +660,9 @@ function OwnCoin({ L, cfg, gid, player, endsAt, now, send, aside }) {
     s.cap = x.cap; s.busted = x.busted; s.n++; if (x.b > 0) s.bn++;
     s.hist.push([s.n, s.cap]); s.hist = thin(s.hist);
     note(s.n, `${heads ? "H" : "T"}:${x.b}:${s.cap}`);
-    setLast({ o: heads ? "H" : "T", b: x.b, k: s.n });
+    const ms = auto ? Math.min(800, speed * 0.75) : 800;
+    setLast({ o: heads ? "H" : "T", b: x.b, k: s.n, ms, at: Date.now(), was: s.cap - x.d });
+    setTimeout(() => redraw(z => z + 1), ms + 20);
     save(); redraw(z => z + 1);
     if (x.busted) { setAuto(false); flush(); return false; }
     return true;
@@ -568,34 +685,35 @@ function OwnCoin({ L, cfg, gid, player, endsAt, now, send, aside }) {
 
   return <div className="cols"><div>
     <div className="card">
-      <div className="kv" style={{ marginTop: 0 }}><Box k={L.wealth} v={fmt(s.cap)} /><Box k={L.round} v={s.n} />
+      <div className="kv" style={{ marginTop: 0 }}><Box k={L.wealth} v={fmt(cap)} /><Box k={L.round} v={s.n} />
         {endsAt && <Box k={L.left} v={mmss(endsAt - now())} c={endsAt - now() < 30000 ? "down" : ""} />}</div>
-      <div className="center" aria-live="polite"><div className={"coin " + (last ? last.o : "wait")}>{last ? last.o : "?"}</div>
-        <div className={"result " + (last && last.b ? (last.o === "H" ? "up" : "down") : "")}>{last ? <span>{L[last.o]} {last.b ? (last.o === "H" ? L.win : L.lose)(fmt(last.b)) : L.zero}</span> : " "}</div></div>
+      <Coin id={last ? last.k : 0} face={last ? last.o : "H"} mode={last ? "toss" : ""} ms={last && last.ms} />
+      <div className="center" aria-live="polite"><div className={"result " + (!flying && last && last.b ? (last.o === "H" ? "up" : "down") : "")}>{last && !flying ? <span>{L[last.o]} {last.b ? (last.o === "H" ? L.win : L.lose)(fmt(last.b)) : L.zero}</span> : "\u00a0"}</div></div>
     </div>
     {over ? <div className="card center">{L.timeUp}</div>
-     : s.busted ? (practice ? <div className="card center"><h2>{L.broke}</h2><button className="btn warn" onClick={reset}>{L.newGame}</button></div> : <Broke L={L} cfg={cfg} onRestart={restart} />)
+     : s.busted && !flying ? (practice ? <div className="card center"><h2>{L.broke}</h2><button className="btn warn" onClick={reset}>{L.newGame}</button></div> : <Broke L={L} cfg={cfg} onRestart={restart} />)
      : <div className="card"><h3>{L.bet}</h3>
-      <BetBox L={L} cap={s.cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} onEnter={flip} />
+      <BetBox L={L} cap={cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} onEnter={flip} />
       <div className="err" role="alert">{msg}</div>
       <div className="btns">
-        <button className="btn primary" style={{ flex: 1, minWidth: 130 }} onClick={flip} disabled={auto}>{L.flip}</button>
+        <button className="btn primary" style={{ flex: 1, minWidth: 130 }} onClick={flip} disabled={auto || s.busted}>{L.flip}</button>
         {canAuto && (auto ? <button className="btn warn" onClick={() => setAuto(false)}>{L.autoStop}</button> : <button className="btn success" onClick={() => { if (flip()) setAuto(true); }}>{L.auto}</button>)}
         {practice && <button className="btn" onClick={reset}>{L.newGame}</button>}
       </div>
       {canAuto && <div className="btns" style={{ marginTop: 12, flexWrap: "nowrap" }}><span className="small" style={{ whiteSpace: "nowrap" }}>{L.speed}</span>
         <input type="range" aria-label={L.speed} min="100" max="1500" step="50" value={speed} onChange={e => setSpeed(+e.target.value)} /><span className="muted small tnum" style={{ whiteSpace: "nowrap" }}>{speed} {L.perFlip}</span></div>}
     </div>}
-    <div className="card"><h3>{L.chart}</h3><Chart hist={s.hist} L={L} /></div>
+    <div className="card"><h3>{L.chart}</h3><Chart hist={flying && s.hist.length > 1 ? s.hist.slice(0, -1) : s.hist} L={L} /></div>
   </div><div>{aside}</div></div>;
 }
 
 /* ================= SHARED-TOSS MODE ================= */
-function SharedToss({ L, S, me, myBet, now, onBet, onAuto, onRestart, hist, aside }) {
+function SharedToss({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, aside }) {
   const cfg = S.cfg, [bet, setBet] = useState({ text: "0", unit: "$" }), [msg, setMsg] = useState(null);
   const remain = S.nextAt - now(), closed = remain <= 0, last = S.last;
-  const spinning = closed || (last && now() - last.at < 1400);
+  const falling = !!last && now() - last.at < TOSS_MS, air = closed && S.phase === "run" && !falling, spinning = air || falling;
   const mine = last && me.last && me.last.r === last.r ? me.last : null;
+  const cap = falling && mine ? me.cap - mine.d : me.cap;
   const read = () => {
     const p = parseBet(bet.text, bet.unit, me.cap);
     if (p.error) { setMsg(L[p.error]); if (p.error === "toobig") setBet({ text: p.u === "%" ? "100" : String(me.cap / 100), unit: p.u }); return null; }
@@ -603,22 +721,22 @@ function SharedToss({ L, S, me, myBet, now, onBet, onAuto, onRestart, hist, asid
   };
   const place = () => { if (closed) return; const p = read(); if (p) onBet(p.c); };
   const auto = cfg.allowAuto && me.auto;
-  const status = myBet ? (myBet.b > 0 ? L.placed(fmt(myBet.b)) : L.sitting) : auto ? L.autoNow(fmt(Math.min(me.cap, autoBet(me.auto, me.cap)))) : L.noBet;
+  const status = myBet ? (myBet.b > 0 ? L.placed(fmt(myBet.b)) : L.sitting) : auto ? L.autoNow(fmt(Math.min(cap, autoBet(me.auto, cap)))) : L.noBet;
   return <div className="cols"><div>
     <div className="card">
       <div className="btns" style={{ flexWrap: "nowrap", marginBottom: 12 }}><b className="tnum" style={{ whiteSpace: "nowrap" }}>{L.round} {S.round} / {S.total}</b>
         <div className={"bar " + (remain < 6000 ? "hot" : "")}><div style={{ width: Math.max(0, Math.min(100, remain / cfg.tossSec / 10)) + "%" }}></div></div>
         <span className={"clock tnum " + (remain < 6000 ? "hot" : "")}>{mmss(remain)}</span></div>
+      <Coin id={air ? "a" + S.round : last ? last.r : 0} face={air || !last ? "H" : last.o} mode={air ? "air" : falling ? "drop" : ""} ms={TOSS_MS - 100} />
       <div className="center" aria-live="polite">
-        <div className={"coin " + (spinning ? "spin" : last ? last.o : "wait")}>{spinning || !last ? "?" : last.o}</div>
         <div className={"result " + (!spinning && mine && mine.b ? (mine.d > 0 ? "up" : "down") : "")}>
           {spinning ? L.tossing : !last ? L.firstToss : <span>{L.round} {last.r}: {L[last.o]} {mine && (mine.b ? (mine.d > 0 ? L.win : L.lose)(fmt(mine.b)) : L.zero)}</span>}</div></div>
-      <div className="kv"><Box k={L.wealth} v={fmt(me.cap)} /></div>
-      {S.outcomes && <div><h3>{L.hist}</h3><Seq s={S.outcomes} /></div>}
+      <div className="kv"><Box k={L.wealth} v={fmt(cap)} /></div>
+      {S.shown && <div><h3>{L.hist}</h3><Seq s={S.shown} /></div>}
     </div>
-    {me.busted ? <Broke L={L} cfg={cfg} onRestart={onRestart} /> :
+    {S.phase !== "run" ? null : me.busted && !falling ? <Broke L={L} cfg={cfg} onRestart={onRestart} /> :
     <div className="card"><h3>{L.bet}</h3>
-      <BetBox L={L} cap={me.cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} disabled={closed} onEnter={place} />
+      <BetBox L={L} cap={cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} disabled={closed} onEnter={place} />
       <div className="err" role="alert">{msg}</div>
       <div className="btns">
         <button className="btn primary" style={{ flex: 1, minWidth: 130 }} disabled={closed} onClick={place}>{myBet ? L.update : L.place}</button>
@@ -629,7 +747,7 @@ function SharedToss({ L, S, me, myBet, now, onBet, onAuto, onRestart, hist, asid
       <p className={myBet && myBet.b > 0 ? "up" : "muted"} style={{ marginBottom: 0 }}>{status}</p>
       {auto && <p className="small muted">{L.autoOn(me.auto.u === "%" ? me.auto.v + "%" : fmt(me.auto.v * 100))}</p>}
     </div>}
-    <div className="card"><h3>{L.chart}</h3><Chart hist={hist} L={L} /></div>
+    {graph}
   </div><div>{aside}</div></div>;
 }
 
@@ -645,7 +763,7 @@ function App() {
   const [pid] = useState(() => { let p = lsGet("pid"); if (!p) { p = "p" + Math.random().toString(36).slice(2, 12); lsSet("pid", p); } return p; });
   // Live copies of the database; the 250 ms tick redraws from them
   const D = useRef({ room: null, roomLoaded: false, presence: null, cfg: DEFAULTS, cfgLoaded: false, lb: [], offset: 0, connected: false, denied: false, born: Date.now() }).current;
-  const wasIn = useRef(false), busy = useRef(false), restored = useRef(false), sharedHist = useRef(null);
+  const wasIn = useRef(false), busy = useRef(false), restored = useRef(false), held = useRef(null);
 
   const now = () => Date.now() + D.offset;
   const room = D.room || {}, S = room.state || { phase: "lobby" }, phase = S.phase || "lobby";
@@ -747,8 +865,8 @@ function App() {
     const r = res.committed && res.snapshot.val();
     if (!r || !r.state || !r.state.last) return;
     const p = {};
-    realPlayers(r).forEach(([id, x]) => { if (x.last && x.last.r === round) p[id] = [x.last.b, x.cap]; });
-    await ref(`games/${r.state.gid}/rounds/r${round}`).set({ o: r.state.last.o, at: r.state.last.at, p });
+    realPlayers(r).forEach(([id, x]) => { if (x.last && x.last.r === round) p[id] = [x.last.b, x.cap, x.restarts || 0]; });
+    await ref(`games/${r.state.gid}/rounds/r${round}`).set({ o: r.state.last.o, at: r.state.last.at, p, bots: r.state.bots || null });
   }
   const finish = gid => roomTx(r => { const s = r.state; if (!s || s.phase !== "run" || s.gid !== gid) return undefined; s.phase = "finished"; s.act = now(); r.bets = null; return r; });
   // Own-coin: moving the deadline to now lets every browser send its last tosses first
@@ -815,17 +933,24 @@ function App() {
     else if (!me && wasIn.current) { wasIn.current = false; depart(); if (view === "room") setView("lobby"); }
   });
 
-  // Chart history for the shared mode
-  if (S.gid && S.mode === "shared" && me && me.playing) {
-    let h = sharedHist.current;
-    if (!h || h.gid !== S.gid) { const v = lsJson("shared"); h = sharedHist.current = v && v.gid === S.gid ? v : { gid: S.gid, pts: [[0, startCents(S.cfg)]] }; }
-    const r = me.last ? me.last.r : 0, p = h.pts[h.pts.length - 1];
-    if (p[0] !== r || p[1] !== me.cap) { h.pts.push([r, me.cap]); lsSet("shared", JSON.stringify(h)); }
-  }
+  // Everyone's money after each shared toss, for the graph
+  const graphId = S.mode === "shared" && S.gid && conn !== "denied" ? S.gid : null;
+  useEffect(() => {
+    D.rounds = null;
+    if (!db || !graphId) return;
+    const r = ref("games/" + graphId + "/rounds"), cb = r.on("value", s => { D.rounds = s.val() || {}; }, e => console.warn(e));
+    return () => r.off("value", cb);
+  }, [graphId]);
 
   /* ---------- screens ---------- */
   const inGame = phase === "run" || phase === "finished";
-  const rows = inGame ? rankRows(room, S.mode === "own" ? ownBots(S, now()) : S.bots).map(r => ({ ...r, flagged: S.cfg.penalty !== "none" })) : [];
+  const liveRows = inGame ? rankRows(room, S.mode === "own" ? ownBots(S, now()) : S.bots).map(r => ({ ...r, flagged: S.cfg.penalty !== "none" })) : [];
+  // While the shared coin is falling, keep showing the ranking and history from before the toss
+  const since = inGame && S.mode === "shared" && S.last ? now() - S.last.at : Infinity, falling = since < TOSS_MS;
+  if (!falling || !held.current || held.current.gid !== S.gid) held.current = { gid: S.gid, rows: liveRows };
+  const rows = falling ? held.current.rows : liveRows;
+  S.shown = falling ? S.outcomes.slice(0, -1) : S.outcomes;
+  const graph = inGame && S.mode === "shared" ? <WealthChart key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} players={players} me={me && me.playing ? pid : null} S={S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
   const ranking = (limit, pres) => <Ranking L={L} lang={lang} rows={rows} me={pid} start={startCents(S.cfg)} deduct={S.cfg.penalty === "deduct"} limit={limit} presence={pres} />;
   const myRow = rows.find(r => r.id === pid);
   const pickLang = x => { setLang(x); lsSet("lang", x); };
@@ -840,7 +965,7 @@ function App() {
   </nav></header>;
   const banner = conn === "denied" ? <div className="notice" role="alert">{L.denied}<pre>{RULE_SNIPPET}</pre></div>
     : conn === "offline" ? <div className="notice" role="alert">{L.offline}</div> : null;
-  const facts = c => <div className="kv"><Box k={L.mode} v={L[c.mode]} /><Box k={L.start} v={fmt(startCents(c))} /><Box k={L.duration} v={L.min(c.durationMin)} />
+  const facts = c => <div className="kv two"><Box k={L.mode} v={L[c.mode]} /><Box k={L.start} v={fmt(startCents(c))} /><Box k={L.duration} v={L.min(c.durationMin)} />
     {c.mode === "shared" && <Box k={L.every} v={L.sec(c.tossSec)} />}</div>;
   const page = (body, narrow) => <div>{top}<main className={"wrap " + (narrow ? "narrow" : "")}>{banner}{body}</main></div>;
 
@@ -873,8 +998,10 @@ function App() {
         <span className="small up">{flash || (conn === "online" ? L.sync : "")}</span></div>
       {session}
       {tab === "ses" ? <div>
-        {phase === "run" && S.mode === "shared" && S.last && <div className="card center"><div className={"coin " + S.last.o}>{S.last.o}</div><div className="result">{L.round} {S.last.r}: {L[S.last.o]}</div></div>}
-        {S.outcomes && <div className="card"><h3>{L.hist}</h3><Seq s={S.outcomes} /></div>}
+        {phase === "run" && S.mode === "shared" && <div className="card center"><Coin id={now() >= S.nextAt && !falling ? "a" + S.round : S.last ? S.last.r : 0} face={S.last ? S.last.o : "H"} mode={falling ? "drop" : now() >= S.nextAt ? "air" : ""} ms={TOSS_MS - 100} />
+          <div className="result">{falling || now() >= S.nextAt ? L.tossing : S.last ? `${L.round} ${S.last.r}: ${L[S.last.o]}` : L.firstToss}</div></div>}
+        {S.shown && <div className="card"><h3>{L.hist}</h3><Seq s={S.shown} /></div>}
+        {graph}
         <div className="card"><h3>{inGame ? L.ranking : L.inRoom(players.length)}</h3>
           {inGame ? ranking(0, presence) : players.length ? players.map(([id, p]) => <span key={id} className={"pill " + (presence[id] ? "" : "off")}>{p.name}</span>) : <p className="muted">{L.need}</p>}</div>
       </div> : <div><p className="muted small">{L.adminNote}</p>
@@ -885,7 +1012,7 @@ function App() {
           <Row t={L.every} d={L.tossD}>{num("tossSec", 10, 300, 5, L.sec("").trim(), L.every)}</Row></div>
         <div className="card"><h3>{L.s3}</h3>
           <Row t={L.rR} d={L.rRD}>{sw("allowRestart", L.rR)}</Row>
-          {cfg.allowRestart && <Row t={L.rP}><select aria-label={L.rP} value={cfg.penalty} onChange={e => saveCfg({ penalty: e.target.value })}>{Object.entries(L.pen).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Row>}
+          {cfg.allowRestart && <Row stack t={L.rP}><select aria-label={L.rP} value={cfg.penalty} onChange={e => saveCfg({ penalty: e.target.value })}>{Object.entries(L.pen).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Row>}
           <Row t={L.rA} d={L.rAD}>{sw("allowAuto", L.rA)}</Row></div>
         <div className="card"><h3>{L.s2}</h3>
           <Row t={L.start}>{num("start", 1, 1000000, 1, "$", L.start)}</Row>
@@ -906,18 +1033,18 @@ function App() {
       <h2>{L.how}</h2><Instructions L={L} cfg={cfg} />
       <h3 style={{ marginTop: 20 }}>{L.inRoom(players.length)}</h3><div>{players.map(([id, p]) => <span key={id} className={"pill " + (id === pid ? "me" : presence[id] ? "" : "off")}>{p.name}</span>)}</div>
       <div style={{ marginTop: 14 }}><button className="link" onClick={leave}>{L.leave}</button></div></div>, true);
-    if (phase === "finished") {
-      const h = S.mode === "shared" ? sharedHist.current : lsJson("own"), ranked = rows.filter(r => !r.bot && !r.out).sort((a, b) => b.score - a.score);
+    if (phase === "finished" && !(since < TOSS_MS + 2000 && me.playing)) {
+      const h = S.mode === "own" && lsJson("own"), ranked = rows.filter(r => !r.bot && !r.out).sort((a, b) => b.score - a.score);
       const place = myRow ? ranked.filter(r => r.score > myRow.score).length + 1 : 0;
       return page(<div><div className="card center"><h1>{L.over}</h1>{myRow && <div><div className="result">{myRow.out ? L.noRank : L.myRank(place, ranked.length)}</div><p className="tnum">{fmt(me.cap)}</p></div>}<p className="muted">{L.waitNext}</p></div>
         <div className="card"><h3>{L.ranking}</h3>{ranking(0)}</div>
-        {S.outcomes && <div className="card"><h3>{L.hist}</h3><Seq s={S.outcomes} /></div>}
-        {me.playing && h && h.gid === S.gid && <div className="card"><h3>{L.chart}</h3><Chart hist={h.pts || h.hist} L={L} /></div>}
+        {graph}{S.outcomes && <div className="card"><h3>{L.hist}</h3><Seq s={S.outcomes} /></div>}
+        {me.playing && h && h.gid === S.gid && <div className="card"><h3>{L.chart}</h3><Chart hist={h.hist} L={L} /></div>}
         <button className="link" onClick={leave}>{L.leave}</button></div>, true);
     }
-    if (!me.playing) return page(<div><div className="notice">{L.late}</div>{S.outcomes && <div className="card"><h3>{L.hist}</h3><Seq s={S.outcomes} /></div>}{aside}</div>, true);
+    if (!me.playing) return page(<div><div className="notice">{L.late}</div>{S.shown && <div className="card"><h3>{L.hist}</h3><Seq s={S.shown} /></div>}{graph}{aside}</div>, true);
     return page(S.mode === "shared"
-      ? <SharedToss key={S.gid} L={L} S={S} me={me} now={now} myBet={((room.bets || {})["r" + S.round] || {})[pid]} onBet={placeBet} onAuto={setAuto} onRestart={restartShared} hist={sharedHist.current.pts} aside={aside} />
+      ? <SharedToss key={S.gid} L={L} S={S} me={me} now={now} myBet={((room.bets || {})["r" + S.round] || {})[pid]} onBet={placeBet} onAuto={setAuto} onRestart={restartShared} graph={graph} aside={aside} />
       : <OwnCoin key={S.gid} L={L} cfg={S.cfg} gid={S.gid} player={me} endsAt={S.endsAt} now={now} send={sendOwn} aside={aside} />);
   }
 
