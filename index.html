@@ -86,6 +86,8 @@ tr.out{opacity:.65} .r{text-align:right}
 .stage.air .lift{animation:liftUp .35s cubic-bezier(.2,.7,.4,1) both} .stage.air .coin3d{animation:spin .42s linear infinite}
 .stage.air .shadow{opacity:.3;transform:scale(.6)}
 .stage.drop .lift{animation:liftDrop var(--ms) both} .stage.drop .coin3d{animation:turn var(--ms) cubic-bezier(.25,.5,.5,1) both}
+.stage.back.toss .coin3d,.stage.back.drop .coin3d{animation:turn var(--ms) cubic-bezier(.3,.45,.45,1) both,home .5s ease-in-out calc(var(--ms) + 1500ms) forwards}
+@keyframes home{from{transform:rotateX(var(--end))}to{transform:rotateX(calc(var(--end) + 180deg))}}
 @keyframes spin{from{transform:rotateX(0)}to{transform:rotateX(360deg)}}
 @keyframes turn{from{transform:rotateX(var(--from))}82%,to{transform:rotateX(var(--end))}}
 @keyframes liftToss{0%{transform:translateY(0) scale(1);animation-timing-function:cubic-bezier(.2,.7,.5,1)}40%{transform:translateY(-38px) scale(1.06);animation-timing-function:cubic-bezier(.5,0,.8,.4)}80%{transform:translateY(0) scale(1)}89%{transform:translateY(-7px)}100%{transform:translateY(0)}}
@@ -130,8 +132,8 @@ const ADMIN_PASSCODE = "arbitrageur";    // same as newstrade
 const IDLE_MS = 30 * 60 * 1000;          // idle game shuts down after 30 minutes
 
 const DEFAULTS = {
-  mode: "own",              // "own" = everyone flips their own coin, "shared" = one toss for all
-  durationMin: 15, tossSec: 30,
+  mode: "own",              // "own" = one coin per player, "shared" = one coin for all; same pace
+  durationMin: 15, tossSec: 30,   // tossSec is the pace in both modes
   start: 100, headsPct: 60,
   allowRestart: false, penalty: "unranked",   // none | flag | deduct | unranked
   allowAuto: false,
@@ -147,14 +149,14 @@ const BOTS = {
   cautious: { pct: () => 5,   name: { en: "Cautious Bot", ko: "신중 봇" },
               desc: { en: "Bets 5% of its money every time", ko: "매번 자금의 5%를 베팅" } },
   kelly:    { pct: h => Math.max(0, 2 * h - 100), name: { en: "Kelly Bot", ko: "켈리 봇" },
-              desc: { en: "Bets the Kelly fraction (20% when heads is 60%)", ko: "켈리 비율로 베팅 (앞면 60%면 20%)" } },
+              desc: { en: "Bets the Kelly fraction (20% when heads is 60%)", ko: "켈리 비율로 베팅 (Head 확률 60%면 20%)" } },
   bold:     { pct: () => 50,  name: { en: "Bold Bot", ko: "과감 봇" },
               desc: { en: "Bets 50% every time", ko: "매번 50%를 베팅" } },
   allin:    { pct: () => 100, name: { en: "All-in Bot", ko: "올인 봇" },
               desc: { en: "Bets everything every time", ko: "매번 전액 베팅" } }
 };
-const TOSS_MS = 1300;        // how long the shared coin takes to land; results stay hidden until then
-const BOT_FLIP_SEC = 3;     // bots' pace in the own-coin mode
+const TOSS_MS = 1300;        // how long the coin takes to land; results stay hidden until then
+const SHOW_MS = 2200;        // how long the landed side stays up, including the turn back to heads
 
 const floorOf = cfg => cfg.start;                       // broke below 1% of the start (start $ == 1% in cents)
 const startCents = cfg => Math.round(cfg.start * 100);
@@ -167,27 +169,29 @@ function applyToss(p, bet, heads, cfg) {
 }
 const autoBet = (auto, cap) => !auto ? 0 : auto.u === "%" ? Math.round(cap * auto.v / 100) : Math.round(auto.v * 100);
 
-// One shared toss for the whole room. Returns the new room, or undefined when it is no longer due.
-function settleShared(room, expectRound, heads, t) {
+// One round for the whole room. draw(id) says whether that player's coin is heads; in the shared
+// mode every id gets the same coin. Returns the new room, or undefined when it is no longer due.
+function settleRound(room, expectRound, draw, t) {
   const s = room.state;
-  if (!s || s.phase !== "run" || s.mode !== "shared" || s.round !== expectRound) return undefined;
+  if (!s || s.phase !== "run" || s.round !== expectRound) return undefined;
   const bets = ((room.bets || {})["r" + s.round]) || {};
   let active = false;
   realPlayers(room).forEach(([id, p]) => {
     if (!p.playing || p.busted) return;
     const bet = bets[id] ? bets[id].b : (s.cfg.allowAuto ? autoBet(p.auto, p.cap) : 0);
-    const x = applyToss(p, bet, heads, s.cfg);
+    const heads = draw(id), o = heads ? "H" : "T", x = applyToss(p, bet, heads, s.cfg);
     p.cap = x.cap; p.busted = x.busted; p.n = (p.n || 0) + 1;
-    p.last = { r: s.round, b: x.b, d: x.d };
+    p.last = { r: s.round, b: x.b, d: x.d, o };
+    if (s.mode === "own") p.seq = (p.seq || "") + o;
     if (x.b > 0) { p.bn = (p.bn || 0) + 1; active = true; }
     if (x.busted) p.auto = null;
   });
   Object.keys(s.bots || {}).forEach(k => {
     const cap = s.bots[k];
-    if (cap >= floorOf(s.cfg)) s.bots[k] = applyToss({ cap }, cap * BOTS[k].pct(s.cfg.headsPct) / 100, heads, s.cfg).cap;
+    if (cap >= floorOf(s.cfg)) s.bots[k] = applyToss({ cap }, cap * BOTS[k].pct(s.cfg.headsPct) / 100, draw(k), s.cfg).cap;
   });
-  s.outcomes = (s.outcomes || "") + (heads ? "H" : "T");
-  s.last = { r: s.round, o: heads ? "H" : "T", at: t };
+  s.last = { r: s.round, at: t };
+  if (s.mode === "shared") { s.last.o = draw("all") ? "H" : "T"; s.outcomes = (s.outcomes || "") + s.last.o; }
   if (active) s.act = t;
   room.bets = null;
   if (s.round >= s.total) { s.phase = "finished"; s.act = t; }
@@ -209,10 +213,8 @@ function startGame(room, cfg, t) {
   if (!Object.keys(players).length) return undefined;
   const total = Math.max(1, Math.floor(c.durationMin * 60 / c.tossSec));
   const state = { phase: "run", mode: c.mode, gid: "g" + Math.round(t).toString(36), cfg: c, startedAt: t, act: t };
-  if (c.mode === "shared") {
-    Object.assign(state, { round: 1, total, nextAt: t + c.tossSec * 1000, endsAt: t + total * c.tossSec * 1000, outcomes: "", bots: {} });
-    Object.keys(BOTS).forEach(k => { if (c.bots[k]) state.bots[k] = cap; });
-  } else state.endsAt = t + c.durationMin * 60000;
+  Object.assign(state, { round: 1, total, nextAt: t + c.tossSec * 1000, endsAt: t + total * c.tossSec * 1000, outcomes: "", bots: {} });
+  Object.keys(BOTS).forEach(k => { if (c.bots[k]) state.bots[k] = cap; });
   return { state, players, names: room.names || null };
 }
 
@@ -230,27 +232,6 @@ function rankRows(room, bots) {
   return rows;
 }
 
-// Own-coin bots: every browser computes the same path from the game id, so nothing is stored.
-const _botCache = {};
-function ownBots(s, t) {
-  const out = {}, n = Math.floor(Math.max(0, Math.min(t, s.endsAt) - s.startedAt) / (BOT_FLIP_SEC * 1000));
-  Object.keys(BOTS).forEach(k => {
-    if (!s.cfg.bots || !s.cfg.bots[k]) return;
-    const key = s.gid + k;
-    let c = _botCache[key];
-    if (!c || c.n > n) { let h = 2166136261; for (const ch of key) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); c = _botCache[key] = { n: 0, cap: startCents(s.cfg), h }; }
-    while (c.n < n) {
-      c.h = (c.h + 0x6D2B79F5) | 0; let x = Math.imul(c.h ^ (c.h >>> 15), 1 | c.h);
-      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-      const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-      if (c.cap >= floorOf(s.cfg)) c.cap = applyToss(c, c.cap * BOTS[k].pct(s.cfg.headsPct) / 100, u < s.cfg.headsPct / 100, s.cfg).cap;
-      c.n++;
-    }
-    out[k] = c.cap;
-  });
-  return out;
-}
-
 // Bet text → cents. "%" typed in the box wins over the unit buttons.
 function parseBet(text, unit, cap) {
   const raw = String(text).trim(), pct = raw.endsWith("%") || unit === "%";
@@ -264,7 +245,6 @@ function parseBet(text, unit, cap) {
 const _mem = {};
 function lsGet(k) { try { const v = localStorage.getItem("ctg_" + k); return v == null ? (_mem[k] ?? null) : v; } catch (e) { return _mem[k] ?? null; } }
 function lsSet(k, v) { _mem[k] = v; try { localStorage.setItem("ctg_" + k, v); } catch (e) {} }
-function lsJson(k) { try { return JSON.parse(lsGet(k)); } catch (e) { return null; } }
 
 let db = null;
 try {
@@ -303,7 +283,7 @@ en: {
   offline: "Can't reach the database. The class game is unavailable for now, but you can practice alone.",
   idle: "The last game was shut down after 30 minutes with no activity. You can join again.",
   mode: "Mode", own: "Own coin", shared: "Shared toss",
-  ownD: "Everyone flips their own coin at their own pace until time runs out.",
+  ownD: "Everyone bets each round, then each player's own coin is tossed. Results differ from player to player.",
   sharedD: "Everyone bets each round, then one toss decides for all.",
   start: "Starting money", duration: "Game length", heads: "Chance of heads", every: "Toss every",
   min: n => `${n} min`, sec: n => `${n} sec`, tosses: n => `${n} tosses`,
@@ -311,7 +291,7 @@ en: {
   how: "Instructions", inRoom: n => `In the room (${n})`, leave: "Leave", leaveQ: "Leave this game? You will lose your place.",
   how1: (h, s) => `You start with ${s}. The coin lands heads ${h}% of the time and tails ${100 - h}%.`,
   how2: "You always bet on heads. Heads: you win what you bet. Tails: you lose what you bet.",
-  how3own: m => `Set your bet and press Flip, as often as you like, for ${m} minutes. Your coin is yours alone.`,
+  how3own: (s, n) => `Your own coin is tossed every ${s} seconds, ${n} tosses in all. Everyone's coins are tossed at the same moment, but your result is yours alone. Place your bet before each toss. You can change it until time runs out. No bet means you sit that round out.`,
   how3sh: (s, n) => `There is one toss for everyone every ${s} seconds, ${n} tosses in all. Place your bet before each toss. You can change it until time runs out. No bet means you sit that round out.`,
   how4: "Enter a dollar amount or a percentage of your money. You can't bet more than you have.",
   how5: f => `If your money falls below ${f} you are broke and can't bet.`,
@@ -320,7 +300,7 @@ en: {
     flag: "If you go broke you may restart, but your name is marked \"restarted\" in the ranking.",
     deduct: "If you go broke you may restart, but the money you were given again is subtracted from your ranking score.",
     unranked: "If you go broke you may restart, but you are marked \"restarted\" and taken out of the ranking." },
-  howA: { own: "Autotrade is allowed: it repeats your bet automatically.", shared: "Autotrade is allowed: it places the same bet for you every round." },
+  howA: "Autotrade is allowed: it places the same bet for you every round.",
   how6: "The highest amount at the end wins.",
   late: "A game is in progress. You'll join the next one. Until then, watch the ranking.",
   wealth: "Your money", round: "Round", rank: "Rank", left: "Time left", bet: "Bet", flip: "Flip",
@@ -333,7 +313,7 @@ en: {
   firstToss: "First toss coming up", hist: "Tosses so far", chart: "Your money over time", chartAll: "Everyone's money over time", top3: "Top 3 now", rest: "Everyone else", me1: "You", afterFirst: "The graph starts after the first toss.",
   invalid: "Enter a number, like 10 or 10%.", negative: "A bet can't be negative.", toobig: "You can't bet more than you have. Set to your maximum.",
   broke: "You're broke", brokeP: "You can keep watching the game and the ranking.", brokePen: { none: "", flag: "Restarting marks your name as restarted.", deduct: "The money you get again is subtracted from your score.", unranked: "If you restart, you are out of the ranking." },
-  restart: "Restart", timeUp: "Time's up. Collecting everyone's results…",
+  restart: "Restart",
   ranking: "Ranking", player: "Player", money: "Money", ret: "Return", score: "Score", you: "(you)", restarted: n => n > 1 ? `restarted ×${n}` : "restarted", offTag: "offline", brokeTag: "broke", bot: "bot",
   over: "Game over", myRank: (r, n) => `You finished ${r} of ${n}`, noRank: "You restarted, so you are not ranked.", waitNext: "Stay here to join the next game.",
   betsIn: (a, b) => `${a} of ${b} have bet`,
@@ -346,7 +326,7 @@ en: {
   endG: "End game and save scores", endQ: "End the game now and save the scores?", tossNow: "Toss now",
   toLobby: "Back to waiting room", kick: "Remove all players", kickQ: "Remove every player? A game in progress is discarded without saving.",
   s1: "Mode and time", s2: "Rules", s3: "Restart and autotrade (live)", s4: "Benchmark bots", s5: "Other",
-  durD: n => `Shared toss: that is ${n} tosses.`, tossD: "Shared toss only.",
+  durD: n => `That is ${n} tosses.`, tossD: "The pace for both modes.",
   rR: "Allow restart when broke", rRD: "A broke player can begin again with the starting money.",
   rP: "Penalty for restarting", pen: { none: "No penalty", flag: "Mark as restarted, still ranked", deduct: "Subtract the extra money from score", unranked: "Mark as restarted, out of ranking" },
   rA: "Allow autotrade", rAD: "Players can have their bet repeated automatically.",
@@ -359,7 +339,7 @@ en: {
 ko: {
   brand: "동전 던지기 베팅", admin: "관리자", toPlayer: "플레이어 화면", back: "돌아가기",
   lobbyT: "동전은 당신 편입니다. 얼마를 걸겠습니까?",
-  lobbyP: h => `앞면이 나올 확률은 ${h}%이고, 베팅은 항상 앞면에 합니다. 돈을 불려 순위를 올려보세요.`,
+  lobbyP: h => `Head가 나올 확률은 ${h}%이고, 베팅은 항상 Head에 합니다. 돈을 불려 순위를 올려보세요.`,
   name: "이름 또는 닉네임", join: "수업 게임 참가", practice: "혼자 연습하기", connecting: "연결 중…",
   taken: "이미 사용 중인 이름입니다. 다른 이름을 골라주세요.",
   joinFail: "참가하지 못했습니다. 연결을 확인하고 다시 시도해 주세요.",
@@ -367,15 +347,15 @@ ko: {
   offline: "데이터베이스에 연결할 수 없습니다. 지금은 수업 게임을 할 수 없지만 혼자 연습할 수 있습니다.",
   idle: "30분 동안 활동이 없어 지난 게임이 종료되었습니다. 다시 참가할 수 있습니다.",
   mode: "게임 방식", own: "각자 던지기", shared: "함께 던지기",
-  ownD: "제한 시간 동안 각자 자기 동전을 자기 속도로 던집니다.",
+  ownD: "라운드마다 각자 베팅하고, 각자 자기 동전을 던집니다. 결과는 사람마다 다릅니다.",
   sharedD: "라운드마다 각자 베팅하고, 한 번의 동전 던지기 결과가 모두에게 적용됩니다.",
-  start: "시작 자금", duration: "게임 시간", heads: "앞면 확률", every: "던지는 간격",
+  start: "시작 자금", duration: "게임 시간", heads: "Head 확률", every: "던지는 간격",
   min: n => `${n}분`, sec: n => `${n}초`, tosses: n => `${n}회`,
   wait: "대기실", waitP: "관리자가 시작하면 게임이 시작됩니다. 기다리는 동안 게임 방법을 읽어주세요.",
   how: "게임 방법", inRoom: n => `대기실 인원 (${n}명)`, leave: "나가기", leaveQ: "게임에서 나갈까요? 지금까지의 기록이 사라집니다.",
-  how1: (h, s) => `${s}로 시작합니다. 동전은 ${h}% 확률로 앞면, ${100 - h}% 확률로 뒷면이 나옵니다.`,
-  how2: "베팅은 항상 앞면에 합니다. 앞면이면 건 만큼 따고, 뒷면이면 건 만큼 잃습니다.",
-  how3own: m => `${m}분 동안 베팅 금액을 정하고 원하는 만큼 던지기를 누르세요. 동전은 각자 따로 던집니다.`,
+  how1: (h, s) => `${s}로 시작합니다. 동전은 ${h}% 확률로 Head, ${100 - h}% 확률로 Tail이 나옵니다.`,
+  how2: "베팅은 항상 Head에 합니다. Head가 나오면 건 만큼 따고, Tail이 나오면 건 만큼 잃습니다.",
+  how3own: (s, n) => `${s}초마다 각자의 동전을 던지며, 총 ${n}회입니다. 모두 동시에 던지지만 결과는 사람마다 다릅니다. 던지기 전에 베팅하세요. 시간이 끝날 때까지 바꿀 수 있습니다. 베팅하지 않으면 그 라운드는 쉽니다.`,
   how3sh: (s, n) => `${s}초마다 모두를 위해 동전을 한 번 던지며, 총 ${n}회입니다. 던지기 전에 베팅하세요. 시간이 끝날 때까지 바꿀 수 있습니다. 베팅하지 않으면 그 라운드는 쉽니다.`,
   how4: "금액 또는 보유 자금의 비율(%)로 입력합니다. 가진 돈보다 많이 걸 수 없습니다.",
   how5: f => `자금이 ${f} 아래로 떨어지면 파산이며 더는 베팅할 수 없습니다.`,
@@ -384,7 +364,7 @@ ko: {
     flag: "파산하면 재시작할 수 있지만 순위표에 '재시작'으로 표시됩니다.",
     deduct: "파산하면 재시작할 수 있지만 다시 받은 돈만큼 순위 점수에서 빠집니다.",
     unranked: "파산하면 재시작할 수 있지만 '재시작'으로 표시되고 순위에서 제외됩니다." },
-  howA: { own: "자동 베팅을 쓸 수 있습니다. 같은 베팅을 자동으로 반복합니다.", shared: "자동 베팅을 쓸 수 있습니다. 라운드마다 같은 베팅을 대신 넣어줍니다." },
+  howA: "자동 베팅을 쓸 수 있습니다. 라운드마다 같은 베팅을 대신 넣어줍니다.",
   how6: "게임이 끝났을 때 돈이 가장 많은 사람이 이깁니다.",
   late: "게임이 진행 중입니다. 다음 게임부터 참가합니다. 그동안 순위를 관전하세요.",
   wealth: "내 자금", round: "라운드", rank: "순위", left: "남은 시간", bet: "베팅", flip: "던지기",
@@ -393,11 +373,11 @@ ko: {
   placed: b => `베팅 완료: ${b}. 던지기 전까지 바꿀 수 있습니다.`, sitting: "이번 라운드는 쉽니다. 던지기 전까지는 베팅할 수 있습니다.",
   noBet: "이번 라운드에 아직 베팅하지 않았습니다.", autoOn: b => `자동 베팅 중: 라운드마다 ${b}.`, tossing: "던지는 중…",
   autoNow: b => `이번 라운드에 자동으로 ${b}를 베팅합니다.`,
-  H: "앞면!", T: "뒷면!", win: b => `${b} 땄습니다`, lose: b => `${b} 잃었습니다`, zero: "베팅하지 않았습니다",
+  H: "Head!", T: "Tail!", win: b => `${b} 땄습니다`, lose: b => `${b} 잃었습니다`, zero: "베팅하지 않았습니다",
   firstToss: "곧 첫 동전을 던집니다", hist: "지금까지의 결과", chart: "내 자금 변화", chartAll: "참가자별 자금 변화", top3: "현재 상위 3명", rest: "다른 참가자", me1: "나", afterFirst: "첫 동전을 던진 뒤부터 그래프가 나타납니다.",
   invalid: "10 또는 10%처럼 숫자를 입력하세요.", negative: "베팅은 음수일 수 없습니다.", toobig: "가진 돈보다 많이 걸 수 없습니다. 최대 금액으로 맞췄습니다.",
   broke: "파산했습니다", brokeP: "게임과 순위는 계속 볼 수 있습니다.", brokePen: { none: "", flag: "재시작하면 이름에 '재시작'이 표시됩니다.", deduct: "다시 받는 돈만큼 점수에서 빠집니다.", unranked: "재시작하면 순위에서 제외됩니다." },
-  restart: "재시작", timeUp: "시간 종료. 모두의 결과를 모으는 중입니다…",
+  restart: "재시작",
   ranking: "순위", player: "참가자", money: "자금", ret: "수익률", score: "점수", you: "(나)", restarted: n => n > 1 ? `재시작 ${n}회` : "재시작", offTag: "오프라인", brokeTag: "파산", bot: "봇",
   over: "게임 종료", myRank: (r, n) => `${n}명 중 ${r}위입니다`, noRank: "재시작했기 때문에 순위에서 제외되었습니다.", waitNext: "이 화면에 있으면 다음 게임에 참가합니다.",
   betsIn: (a, b) => `${b}명 중 ${a}명 베팅 완료`,
@@ -410,7 +390,7 @@ ko: {
   endG: "게임 종료 및 기록 저장", endQ: "지금 게임을 끝내고 기록을 저장할까요?", tossNow: "지금 던지기",
   toLobby: "대기실로 돌아가기", kick: "전원 내보내기", kickQ: "모든 플레이어를 내보낼까요? 진행 중인 게임은 저장되지 않습니다.",
   s1: "방식과 시간", s2: "규칙", s3: "재시작과 자동 베팅 (즉시 적용)", s4: "벤치마크 봇", s5: "기타",
-  durD: n => `함께 던지기 기준 ${n}회입니다.`, tossD: "함께 던지기에만 적용됩니다.",
+  durD: n => `총 ${n}회 던집니다.`, tossD: "두 방식 모두에 적용됩니다.",
   rR: "파산 시 재시작 허용", rRD: "파산한 플레이어가 시작 자금으로 다시 시작할 수 있습니다.",
   rP: "재시작 벌칙", pen: { none: "벌칙 없음", flag: "재시작 표시, 순위 유지", deduct: "다시 받은 돈을 점수에서 차감", unranked: "재시작 표시, 순위 제외" },
   rA: "자동 베팅 허용", rAD: "플레이어가 같은 베팅을 자동으로 반복할 수 있습니다.",
@@ -468,7 +448,7 @@ const Face = React.memo(({ f }) => <svg viewBox="0 0 200 200" aria-hidden="true"
     <linearGradient id={"rim" + f} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff0b0" /><stop offset=".45" stopColor="#c08a24" /><stop offset=".6" stopColor="#8a5c12" /><stop offset="1" stopColor="#f3cf6e" /></linearGradient>
     <linearGradient id={"rel" + f} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffe9a0" /><stop offset=".5" stopColor="#dba83c" /><stop offset="1" stopColor="#9a6a18" /></linearGradient>
     <filter id={"emb" + f} x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="1.6" dy="2" stdDeviation="1" floodColor="#4f3405" floodOpacity=".8" /><feDropShadow dx="-1" dy="-1.2" stdDeviation=".5" floodColor="#fff6cf" floodOpacity=".75" /></filter>
-    <path id={"arc" + f} d="M 26 100 A 74 74 0 0 1 174 100" /><path id={"arcb" + f} d="M 19 100 A 81 81 0 0 0 181 100" />
+    <path id={"arc" + f} d="M 26 100 A 74 74 0 0 1 174 100" />
   </defs>
   <circle cx="100" cy="100" r="100" fill={`url(#rim${f})`} />
   <circle cx="100" cy="100" r="97" fill="none" stroke="#6d480c" strokeOpacity=".55" strokeWidth="5" strokeDasharray="1.6 2.4" />
@@ -486,15 +466,15 @@ const Face = React.memo(({ f }) => <svg viewBox="0 0 200 200" aria-hidden="true"
     </g>}
   </g>
   <g fill="#6b450a" stroke="#fff0b8" strokeWidth=".7" paintOrder="stroke">
-    <text fontSize="17" fontWeight="800" letterSpacing="4" fontFamily="Georgia,serif"><textPath href={"#arc" + f} startOffset="50%" textAnchor="middle">{f === "H" ? "HEADS" : "TAILS"}</textPath></text>
-    <text fontSize="15" fontWeight="800" letterSpacing="4"><textPath href={"#arcb" + f} startOffset="50%" textAnchor="middle">{f === "H" ? "앞면" : "뒷면"}</textPath></text>
+    <text fontSize="17" fontWeight="800" letterSpacing="4" fontFamily="Georgia,serif"><textPath href={"#arc" + f} startOffset="50%" textAnchor="middle">{f === "H" ? "HEAD" : "TAIL"}</textPath></text>
   </g>
   <path d="M30 72 A76 76 0 0 1 92 24 L104 24 A84 84 0 0 0 34 88 Z" fill="#fff" opacity=".22" />
 </svg>);
-// mode: "air" = spinning, result not known yet; "toss" = up and down; "drop" = coming down; "" = at rest
+// mode: "air" = spinning, result not known yet; "toss" = up and down; "drop" = coming down; "" = at rest.
+// The coin always rests on heads: after showing tails for a moment it turns back.
 function Coin({ id, face, mode, ms }) {
-  const end = (mode === "air" ? 0 : -14) + (face === "T" ? 180 : 0);
-  return <div key={id + mode} role="img" aria-label={mode === "air" ? "" : face} className={"stage " + (mode || "")} style={{ "--ms": (ms || 800) + "ms", "--from": (end - (mode === "drop" ? 1080 : 1800)) + "deg", "--end": end + "deg" }}>
+  const end = (mode === "air" ? 0 : -14) + (face === "T" && mode ? 180 : 0);
+  return <div key={id + mode} role="img" aria-label={mode === "air" ? "" : face} className={"stage " + (mode || "") + (mode && face === "T" ? " back" : "")} style={{ "--ms": (ms || 800) + "ms", "--from": (end - (mode === "drop" ? 1080 : 1800)) + "deg", "--end": end + "deg" }}>
     <div className="shadow"></div><div className="lift"><div className="coin3d">
       {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(z => <div key={z} className="edge" style={{ transform: `translateZ(${z}px)` }}></div>)}
       <div className="face" style={{ transform: "translateZ(5px)" }}><Face f="H" /></div><div className="face" style={{ transform: "rotateX(180deg) translateZ(5px)" }}><Face f="T" /></div>
@@ -504,7 +484,7 @@ function Coin({ id, face, mode, ms }) {
 /* Everyone's money after each shared toss. Up to 8 lines get their own color; in a bigger
    class only you and the current top 3 stand out and the rest stay in the background. */
 const LINE_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
-function WealthChart({ L, lang, rounds, players, me, S, upTo }) {
+function WealthChart({ L, lang, rounds, players, me, S, upTo, solo }) {
   const el = useRef(null), start = startCents(S.cfg), deduct = S.cfg.penalty === "deduct";
   const ks = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b);
   const series = players.filter(([, p]) => p.playing).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1)).map(([id, p]) => ({ id, name: p.name, me: id === me }))
@@ -543,9 +523,9 @@ function WealthChart({ L, lang, rounds, players, me, S, upTo }) {
   }, [sig, !ks.length]);
   useEffect(() => () => { if (typeof Plotly !== "undefined" && el.current) Plotly.purge(el.current); }, []);
   const key = (k, color, text, bot, bold) => <span key={k}><i className={bot ? "bot" : ""} style={{ borderColor: color }}></i>{bold ? <b>{text}</b> : text}</span>;
-  return <div className="card"><h3>{L.chartAll}</h3>{!ks.length && <p className="muted small">{L.afterFirst}</p>}
+  return <div className="card"><h3>{solo ? L.chart : L.chartAll}</h3>{!ks.length && <p className="muted small">{L.afterFirst}</p>}
     <div ref={el} style={{ height: ks.length ? 300 : 0 }}></div>
-    {ks.length > 0 && <div className="keys">{few ? series.map(s => key(s.id, s.color, s.me ? s.name + " " + L.you : s.name, s.bot, s.me))
+    {ks.length > 0 && !solo && <div className="keys">{few ? series.map(s => key(s.id, s.color, s.me ? s.name + " " + L.you : s.name, s.bot, s.me))
       : [series.some(s => s.me) && key("me", LINE_COLORS[0], L.me1, false, true), key("top", "#e8ecf3", L.top3), key("rest", "#56627f", L.rest)]}</div>}</div>;
 }
 
@@ -605,9 +585,9 @@ function Instructions({ L, cfg }) {
   const n = Math.max(1, Math.floor(cfg.durationMin * 60 / cfg.tossSec));
   return <ol className="how">
     <li>{L.how1(cfg.headsPct, fmt(startCents(cfg)))}</li><li>{L.how2}</li>
-    <li><b>{cfg.mode === "shared" ? L.how3sh(cfg.tossSec, n) : L.how3own(cfg.durationMin)}</b></li>
+    <li><b>{cfg.mode === "shared" ? L.how3sh(cfg.tossSec, n) : L.how3own(cfg.tossSec, n)}</b></li>
     <li>{L.how4}</li><li>{L.how5(fmt(floorOf(cfg)))} {L.howR[cfg.allowRestart ? cfg.penalty : "no"]}</li>
-    {cfg.allowAuto && <li>{L.howA[cfg.mode]}</li>}<li>{L.how6}</li></ol>;
+    {cfg.allowAuto && <li>{L.howA}</li>}<li>{L.how6}</li></ol>;
 }
 
 const Broke = ({ L, cfg, onRestart }) => <div className="card center">
@@ -615,40 +595,23 @@ const Broke = ({ L, cfg, onRestart }) => <div className="card center">
   {cfg.allowRestart && <div><p className="small">{L.brokePen[cfg.penalty]}</p><button className="btn warn" onClick={onRestart}>{L.restart}</button></div>}
 </div>;
 
-/* ================= OWN-COIN MODE (class game and practice) ================= */
-// This browser keeps the player's score and sends it to the database every 2 seconds.
+/* ================= PRACTICE (alone, at your own speed, nothing is stored) ================= */
 function thin(h) { return h.length > 1500 ? h.filter((_, i) => i % 2 === 0 || i > h.length - 200) : h; }
 
-function OwnCoin({ L, cfg, gid, player, endsAt, now, send, aside }) {
-  const practice = !gid;
-  const fresh = () => ({ gid, cap: startCents(cfg), n: 0, bn: 0, busted: false, restarts: 0, hist: [[0, startCents(cfg)]] });
+function Practice({ L, cfg, aside }) {
+  const fresh = () => ({ cap: startCents(cfg), n: 0, busted: false, hist: [[0, startCents(cfg)]] });
   const g = useRef(null);
-  if (!g.current) {
-    const saved = gid && lsJson("own");
-    if (saved && saved.gid === gid && saved.n >= (player.n || 0)) g.current = saved;
-    else { g.current = fresh(); if (player && player.n) Object.assign(g.current, { cap: player.cap, n: player.n, bn: player.bn || 0, busted: !!player.busted, restarts: player.restarts || 0, hist: [[0, startCents(cfg)], [player.n, player.cap]] }); }
-  }
+  if (!g.current) g.current = fresh();
   const [bet, setBet] = useState({ text: "0", unit: "$" });
   const [msg, setMsg] = useState(null), [last, setLast] = useState(null);
   const [auto, setAuto] = useState(false), [speed, setSpeed] = useState(700);
   const [, redraw] = useState(0);
-  const log = useRef([]), logFrom = useRef(0), dirty = useRef(false);
-  const s = g.current, over = !!endsAt && now() >= endsAt;
-  const canAuto = practice || cfg.allowAuto;
+  const s = g.current;
   // Money, graph and text wait until the coin has landed
-  const flying = !!last && Date.now() - last.at < last.ms, cap = flying ? last.was : s.cap;
-
-  const save = () => { if (!practice) lsSet("own", JSON.stringify(s)); };
-  const flush = () => {
-    if (practice || !dirty.current) return;
-    const from = logFrom.current, lines = log.current;
-    if (!send({ cap: s.cap, n: s.n, bn: s.bn, busted: s.busted, restarts: s.restarts }, lines.length ? { key: "r" + from, text: lines.join(",") } : null)) return;
-    dirty.current = false; log.current = [];
-  };
-  const note = (round, text) => { if (!log.current.length) logFrom.current = round; log.current.push(text); dirty.current = true; };
+  const flying = !!last && Date.now() - last.at < last.ms, cap = flying ? last.was : s.cap, up = !!last && Date.now() - last.at < last.ms + SHOW_MS;
 
   function flip() {
-    if (s.busted || (endsAt && now() >= endsAt)) return false;
+    if (s.busted) return false;
     const p = parseBet(bet.text, bet.unit, s.cap);
     if (p.error) {
       setMsg(L[p.error]); setAuto(false);
@@ -657,62 +620,49 @@ function OwnCoin({ L, cfg, gid, player, endsAt, now, send, aside }) {
     }
     setMsg(null);
     const heads = Math.random() < cfg.headsPct / 100, x = applyToss(s, p.c, heads, cfg);
-    s.cap = x.cap; s.busted = x.busted; s.n++; if (x.b > 0) s.bn++;
+    s.cap = x.cap; s.busted = x.busted; s.n++;
     s.hist.push([s.n, s.cap]); s.hist = thin(s.hist);
-    note(s.n, `${heads ? "H" : "T"}:${x.b}:${s.cap}`);
     const ms = auto ? Math.min(800, speed * 0.75) : 800;
     setLast({ o: heads ? "H" : "T", b: x.b, k: s.n, ms, at: Date.now(), was: s.cap - x.d });
     setTimeout(() => redraw(z => z + 1), ms + 20);
-    save(); redraw(z => z + 1);
-    if (x.busted) { setAuto(false); flush(); return false; }
+    redraw(z => z + 1);
+    if (x.busted) { setAuto(false); return false; }
     return true;
   }
   const flipRef = useRef(flip); flipRef.current = flip;
-  const flushRef = useRef(flush); flushRef.current = flush;
   useEffect(() => { if (!auto) return; const iv = setInterval(() => flipRef.current(), speed); return () => clearInterval(iv); }, [auto, speed]);
-  useEffect(() => { const iv = setInterval(() => flushRef.current(), 2000);
-    const bye = () => flushRef.current(); window.addEventListener("pagehide", bye);
-    return () => { clearInterval(iv); window.removeEventListener("pagehide", bye); flushRef.current(); }; }, []);
-  useEffect(() => { if (over) { setAuto(false); flush(); } }, [over]);
-  useEffect(() => { if (!canAuto) setAuto(false); }, [canAuto]);
-
-  const restart = () => {
-    s.cap = startCents(cfg); s.busted = false; s.restarts++;
-    s.hist.push([s.n, s.cap]); note(s.n + 1, `R:0:${s.cap}`);
-    setLast(null); setMsg(null); save(); flush(); redraw(z => z + 1);
-  };
   const reset = () => { g.current = fresh(); setAuto(false); setLast(null); setMsg(null); redraw(z => z + 1); };
 
   return <div className="cols"><div>
     <div className="card">
       <div className="kv" style={{ marginTop: 0 }}><Box k={L.wealth} v={fmt(cap)} /><Box k={L.round} v={s.n} />
-        {endsAt && <Box k={L.left} v={mmss(endsAt - now())} c={endsAt - now() < 30000 ? "down" : ""} />}</div>
-      <Coin id={last ? last.k : 0} face={last ? last.o : "H"} mode={last ? "toss" : ""} ms={last && last.ms} />
+      </div>
+      <Coin id={last ? last.k : 0} face={last ? last.o : "H"} mode={up ? "toss" : ""} ms={last && last.ms} />
       <div className="center" aria-live="polite"><div className={"result " + (!flying && last && last.b ? (last.o === "H" ? "up" : "down") : "")}>{last && !flying ? <span>{L[last.o]} {last.b ? (last.o === "H" ? L.win : L.lose)(fmt(last.b)) : L.zero}</span> : "\u00a0"}</div></div>
     </div>
-    {over ? <div className="card center">{L.timeUp}</div>
-     : s.busted && !flying ? (practice ? <div className="card center"><h2>{L.broke}</h2><button className="btn warn" onClick={reset}>{L.newGame}</button></div> : <Broke L={L} cfg={cfg} onRestart={restart} />)
+    {s.busted && !flying ? <div className="card center"><h2>{L.broke}</h2><button className="btn warn" onClick={reset}>{L.newGame}</button></div>
      : <div className="card"><h3>{L.bet}</h3>
       <BetBox L={L} cap={cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} onEnter={flip} />
       <div className="err" role="alert">{msg}</div>
       <div className="btns">
         <button className="btn primary" style={{ flex: 1, minWidth: 130 }} onClick={flip} disabled={auto || s.busted}>{L.flip}</button>
-        {canAuto && (auto ? <button className="btn warn" onClick={() => setAuto(false)}>{L.autoStop}</button> : <button className="btn success" onClick={() => { if (flip()) setAuto(true); }}>{L.auto}</button>)}
-        {practice && <button className="btn" onClick={reset}>{L.newGame}</button>}
+        {auto ? <button className="btn warn" onClick={() => setAuto(false)}>{L.autoStop}</button> : <button className="btn success" onClick={() => { if (flip()) setAuto(true); }}>{L.auto}</button>}
+        <button className="btn" onClick={reset}>{L.newGame}</button>
       </div>
-      {canAuto && <div className="btns" style={{ marginTop: 12, flexWrap: "nowrap" }}><span className="small" style={{ whiteSpace: "nowrap" }}>{L.speed}</span>
-        <input type="range" aria-label={L.speed} min="100" max="1500" step="50" value={speed} onChange={e => setSpeed(+e.target.value)} /><span className="muted small tnum" style={{ whiteSpace: "nowrap" }}>{speed} {L.perFlip}</span></div>}
+      <div className="btns" style={{ marginTop: 12, flexWrap: "nowrap" }}><span className="small" style={{ whiteSpace: "nowrap" }}>{L.speed}</span>
+        <input type="range" aria-label={L.speed} min="100" max="1500" step="50" value={speed} onChange={e => setSpeed(+e.target.value)} /><span className="muted small tnum" style={{ whiteSpace: "nowrap" }}>{speed} {L.perFlip}</span></div>
     </div>}
     <div className="card"><h3>{L.chart}</h3><Chart hist={flying && s.hist.length > 1 ? s.hist.slice(0, -1) : s.hist} L={L} /></div>
   </div><div>{aside}</div></div>;
 }
 
-/* ================= SHARED-TOSS MODE ================= */
-function SharedToss({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, aside }) {
+/* ================= CLASS GAME (both modes) ================= */
+function ClassGame({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, aside }) {
   const cfg = S.cfg, [bet, setBet] = useState({ text: "0", unit: "$" }), [msg, setMsg] = useState(null);
   const remain = S.nextAt - now(), closed = remain <= 0, last = S.last;
   const falling = !!last && now() - last.at < TOSS_MS, air = closed && S.phase === "run" && !falling, spinning = air || falling;
-  const mine = last && me.last && me.last.r === last.r ? me.last : null;
+  const mine = last && me.last && me.last.r === last.r ? me.last : null, side = last && (last.o || (mine && mine.o));   // no side: you were out this round
+  const up = !!last && !!side && now() - last.at < TOSS_MS + SHOW_MS;
   const cap = falling && mine ? me.cap - mine.d : me.cap;
   const read = () => {
     const p = parseBet(bet.text, bet.unit, me.cap);
@@ -727,10 +677,10 @@ function SharedToss({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, asi
       <div className="btns" style={{ flexWrap: "nowrap", marginBottom: 12 }}><b className="tnum" style={{ whiteSpace: "nowrap" }}>{L.round} {S.round} / {S.total}</b>
         <div className={"bar " + (remain < 6000 ? "hot" : "")}><div style={{ width: Math.max(0, Math.min(100, remain / cfg.tossSec / 10)) + "%" }}></div></div>
         <span className={"clock tnum " + (remain < 6000 ? "hot" : "")}>{mmss(remain)}</span></div>
-      <Coin id={air ? "a" + S.round : last ? last.r : 0} face={air || !last ? "H" : last.o} mode={air ? "air" : falling ? "drop" : ""} ms={TOSS_MS - 100} />
+      <Coin id={air ? "a" + S.round : last ? last.r : 0} face={air || !side ? "H" : side} mode={air ? "air" : up ? "drop" : ""} ms={TOSS_MS - 100} />
       <div className="center" aria-live="polite">
         <div className={"result " + (!spinning && mine && mine.b ? (mine.d > 0 ? "up" : "down") : "")}>
-          {spinning ? L.tossing : !last ? L.firstToss : <span>{L.round} {last.r}: {L[last.o]} {mine && (mine.b ? (mine.d > 0 ? L.win : L.lose)(fmt(mine.b)) : L.zero)}</span>}</div></div>
+          {spinning ? L.tossing : !last ? L.firstToss : <span>{L.round} {last.r}{side && ": " + L[side]} {mine && (mine.b ? (mine.d > 0 ? L.win : L.lose)(fmt(mine.b)) : L.zero)}</span>}</div></div>
       <div className="kv"><Box k={L.wealth} v={fmt(cap)} /></div>
       {S.shown && <div><h3>{L.hist}</h3><Seq s={S.shown} /></div>}
     </div>
@@ -825,23 +775,12 @@ function App() {
   function touch(extra) { return ref("room/state").update({ act: now(), closed: null, ...(extra || {}) }); }
   const placeBet = b => ok(ref(`room/bets/r${S.round}/${pid}`).set({ b }));
   const setAuto = a => ok(ref(`room/players/${pid}/auto`).set(a));
-  const restartShared = () => ok(roomTx(r => {
+  const restartClass = () => ok(roomTx(r => {
     const p = r.players && r.players[pid], s = r.state;
     if (!p || !p.busted || s.phase !== "run" || !s.cfg.allowRestart) return undefined;
     p.cap = startCents(s.cfg); p.busted = false; p.restarts = (p.restarts || 0) + 1; s.act = now();
     return r;
   }));
-  function sendOwn(p, log) {
-    const r = D.room, s = r && r.state;
-    if (!s || s.phase !== "run" || !r.players || !r.players[pid] || !D.connected) return false;
-    const u = {};
-    Object.entries(p).forEach(([k, v]) => { u[`room/players/${pid}/${k}`] = v; });
-    if (log) u[`games/${s.gid}/tosses/${pid}/${log.key}`] = log.text;
-    if (now() - s.act > 60000) u["room/state/act"] = now();
-    ref().update(u).catch(e => console.warn(e));
-    return true;
-  }
-
   /* ---------- admin actions ---------- */
   function saveCfg(patch) {
     const next = { ...cfg, ...patch };
@@ -860,17 +799,18 @@ function App() {
     } catch (e) { console.warn(e); setErr(L.fail); }
   }
   async function toss(round) {
-    const heads = crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 < S.cfg.headsPct / 100;
-    const res = await roomTx(r => settleShared(r, round, heads, now()));
+    // Draw each coin once, so a repeated transaction can't change a result
+    const coins = {}, one = S.mode === "shared", pct = S.cfg.headsPct;
+    const draw = id => { const k = one ? "all" : id; if (!(k in coins)) coins[k] = crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 < pct / 100; return coins[k]; };
+    const res = await roomTx(r => settleRound(r, round, draw, now()));
     const r = res.committed && res.snapshot.val();
     if (!r || !r.state || !r.state.last) return;
     const p = {};
-    realPlayers(r).forEach(([id, x]) => { if (x.last && x.last.r === round) p[id] = [x.last.b, x.cap, x.restarts || 0]; });
-    await ref(`games/${r.state.gid}/rounds/r${round}`).set({ o: r.state.last.o, at: r.state.last.at, p, bots: r.state.bots || null });
+    realPlayers(r).forEach(([id, x]) => { if (x.last && x.last.r === round) p[id] = [x.last.b, x.cap, x.restarts || 0, x.last.o]; });
+    await ref(`games/${r.state.gid}/rounds/r${round}`).set({ o: r.state.last.o || null, at: r.state.last.at, p, bots: r.state.bots || null });
   }
   const finish = gid => roomTx(r => { const s = r.state; if (!s || s.phase !== "run" || s.gid !== gid) return undefined; s.phase = "finished"; s.act = now(); r.bets = null; return r; });
-  // Own-coin: moving the deadline to now lets every browser send its last tosses first
-  function end() { if (!confirm(L.endQ)) return; ok(S.mode === "own" ? touch({ endsAt: now() }) : finish(S.gid)); }
+  function end() { if (confirm(L.endQ)) ok(finish(S.gid)); }
   async function saveScores() {
     const c = S.cfg, start = startCents(c), u = {};
     players.forEach(([id, p]) => {
@@ -892,11 +832,7 @@ function App() {
       const g = (await ref("games/" + S.gid).get()).val() || {}, names = { ...(g.names || {}) }, out = [["mode", "round", "player", "outcome", "bet", "money_after"]];
       players.forEach(([id, p]) => { names[id] = p.name; });
       const num = k => +k.slice(1), nm = id => names[id] || id;
-      Object.keys(g.rounds || {}).sort((a, b) => num(a) - num(b)).forEach(k => Object.entries(g.rounds[k].p || {}).forEach(([id, x]) => out.push(["shared", num(k), nm(id), g.rounds[k].o, x[0] / 100, x[1] / 100])));
-      Object.entries(g.tosses || {}).forEach(([id, chunks]) => Object.keys(chunks).sort((a, b) => num(a) - num(b)).forEach(k => {
-        let n = num(k);
-        chunks[k].split(",").forEach(x => { const [o, b, w] = x.split(":"); out.push(["own", o === "R" ? "" : n, nm(id), o === "R" ? "restart" : o, b / 100, w / 100]); if (o !== "R") n++; });
-      }));
+      Object.keys(g.rounds || {}).sort((a, b) => num(a) - num(b)).forEach(k => Object.entries(g.rounds[k].p || {}).forEach(([id, x]) => out.push([S.mode, num(k), nm(id), g.rounds[k].o || x[3], x[0] / 100, x[1] / 100])));
       const cell = v => { let s = String(v); if (typeof v === "string" && /^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob(["\ufeff" + out.map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
@@ -916,11 +852,11 @@ function App() {
       return { state: { phase: "lobby", act: now(), closed: "idle" } };
     });
     else if (phase === "lobby" && idle && players.length && D.presence && !players.some(([id]) => presence[id])) job = () => roomTx(r => (r.state && r.state.phase === "run") || now() - ((r.state || {}).act || 0) <= IDLE_MS ? undefined : { state: { phase: "lobby", act: now() } });
-    else if (phase === "run" && S.mode === "shared") {
+    else if (phase === "run" && S.nextAt) {
       if (S.nextAt > S.endsAt + 5000 && t > S.endsAt) job = () => finish(S.gid);
       else if (t >= S.nextAt) { const round = S.round; job = () => toss(round); }
     }
-    else if (phase === "run" && t >= S.endsAt + 2500) job = () => finish(S.gid);
+    else if (phase === "run" && t >= S.endsAt) job = () => finish(S.gid);
     else if (phase === "finished" && !S.saved && now() - S.act > (adminOk ? 0 : lag)) job = saveScores;
     if (job) { busy.current = true; job().catch(e => console.warn(e)).finally(() => setTimeout(() => { busy.current = false; }, 300)); }
   });
@@ -934,7 +870,7 @@ function App() {
   });
 
   // Everyone's money after each shared toss, for the graph
-  const graphId = S.mode === "shared" && S.gid && conn !== "denied" ? S.gid : null;
+  const graphId = S.gid && conn !== "denied" ? S.gid : null;
   useEffect(() => {
     D.rounds = null;
     if (!db || !graphId) return;
@@ -944,13 +880,16 @@ function App() {
 
   /* ---------- screens ---------- */
   const inGame = phase === "run" || phase === "finished";
-  const liveRows = inGame ? rankRows(room, S.mode === "own" ? ownBots(S, now()) : S.bots).map(r => ({ ...r, flagged: S.cfg.penalty !== "none" })) : [];
-  // While the shared coin is falling, keep showing the ranking and history from before the toss
-  const since = inGame && S.mode === "shared" && S.last ? now() - S.last.at : Infinity, falling = since < TOSS_MS;
+  const liveRows = inGame ? rankRows(room, S.bots).map(r => ({ ...r, flagged: S.cfg.penalty !== "none" })) : [];
+  // While the coin is falling, keep showing the ranking and history from before the toss
+  const since = inGame && S.last ? now() - S.last.at : Infinity, falling = since < TOSS_MS;
   if (!falling || !held.current || held.current.gid !== S.gid) held.current = { gid: S.gid, rows: liveRows };
   const rows = falling ? held.current.rows : liveRows;
-  S.shown = falling ? S.outcomes.slice(0, -1) : S.outcomes;
-  const graph = inGame && S.mode === "shared" ? <WealthChart key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} players={players} me={me && me.playing ? pid : null} S={S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
+  const seq = S.mode === "own" ? (me && me.seq) || "" : S.outcomes || "";
+  S.shown = falling && (S.mode === "shared" || (me && me.last && me.last.r === S.last.r)) ? seq.slice(0, -1) : seq;
+  // Shared toss: everyone's lines. Own coin: only your own.
+  const solo = S.mode === "own";
+  const graph = inGame && (!solo || (me && me.playing && view === "room")) ? <WealthChart solo={solo} key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} players={solo ? players.filter(([id]) => id === pid) : players} me={me && me.playing ? pid : null} S={solo ? { ...S, bots: null } : S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
   const ranking = (limit, pres) => <Ranking L={L} lang={lang} rows={rows} me={pid} start={startCents(S.cfg)} deduct={S.cfg.penalty === "deduct"} limit={limit} presence={pres} />;
   const myRow = rows.find(r => r.id === pid);
   const pickLang = x => { setLang(x); lsSet("lang", x); };
@@ -966,7 +905,7 @@ function App() {
   const banner = conn === "denied" ? <div className="notice" role="alert">{L.denied}<pre>{RULE_SNIPPET}</pre></div>
     : conn === "offline" ? <div className="notice" role="alert">{L.offline}</div> : null;
   const facts = c => <div className="kv two"><Box k={L.mode} v={L[c.mode]} /><Box k={L.start} v={fmt(startCents(c))} /><Box k={L.duration} v={L.min(c.durationMin)} />
-    {c.mode === "shared" && <Box k={L.every} v={L.sec(c.tossSec)} />}</div>;
+    <Box k={L.every} v={L.sec(c.tossSec)} /></div>;
   const page = (body, narrow) => <div>{top}<main className={"wrap " + (narrow ? "narrow" : "")}>{banner}{body}</main></div>;
 
   if (view === "login") return page(<form className="card" onSubmit={e => { e.preventDefault(); if (pw === ADMIN_PASSCODE) { setAdminOk(true); setPw(""); go("admin"); } else setErr(L.pwBad); }}>
@@ -974,16 +913,16 @@ function App() {
     <div className="err" role="alert">{err}</div></form>, true);
 
   if (view === "practice") return page(<div><div className="btns" style={{ justifyContent: "space-between", marginBottom: 10 }}><h2>{L.practiceT}</h2><button className="btn sm" onClick={() => go("lobby")}>{L.back}</button></div>
-    <OwnCoin L={L} cfg={cfg} now={now} aside={<div className="card"><h3>{L.how}</h3><ol className="how"><li>{L.how1(cfg.headsPct, fmt(startCents(cfg)))}</li><li>{L.how2}</li><li>{L.how4}</li><li>{L.how5(fmt(floorOf(cfg)))}</li></ol></div>} /></div>);
+    <Practice L={L} cfg={cfg} aside={<div className="card"><h3>{L.how}</h3><ol className="how"><li>{L.how1(cfg.headsPct, fmt(startCents(cfg)))}</li><li>{L.how2}</li><li>{L.how4}</li><li>{L.how5(fmt(floorOf(cfg)))}</li></ol></div>} /></div>);
 
   if (view === "admin") {
     const online = players.filter(([id]) => presence[id]).length;
     const bets = (room.bets || {})["r" + S.round] || {}, active = players.filter(([, p]) => p.playing && !p.busted);
-    const session = <div className="card"><div className="row"><div><div className="t">{L.phase[phase]}{phase === "run" && <span className="tnum"> · {L[S.mode]} · {S.mode === "shared" ? `${L.round} ${S.round}/${S.total} · ${mmss(S.nextAt - now())}` : mmss(S.endsAt - now())}</span>}</div>
-        <div className="d">{L.people(players.length, online)}{phase === "run" && S.mode === "shared" && " · " + L.betsIn(active.filter(([id, p]) => bets[id] || (S.cfg.allowAuto && p.auto)).length, active.length)}</div></div></div>
+    const session = <div className="card"><div className="row"><div><div className="t">{L.phase[phase]}{phase === "run" && <span className="tnum"> · {L[S.mode]} · {`${L.round} ${S.round}/${S.total} · ${mmss(S.nextAt - now())}`}</span>}</div>
+        <div className="d">{L.people(players.length, online)}{phase === "run" && " · " + L.betsIn(active.filter(([id, p]) => bets[id] || (S.cfg.allowAuto && p.auto)).length, active.length)}</div></div></div>
       <div className="btns" style={{ paddingTop: 12 }}>
         {phase === "lobby" && <button className="btn primary" disabled={conn !== "online" || !players.length} onClick={start}>{L.startG}</button>}
-        {phase === "run" && S.mode === "shared" && <button className="btn primary" onClick={() => { if (!busy.current) { busy.current = true; ok(toss(S.round)).finally(() => { busy.current = false; }); } }}>{L.tossNow}</button>}
+        {phase === "run" && <button className="btn primary" onClick={() => { if (!busy.current) { busy.current = true; ok(toss(S.round)).finally(() => { busy.current = false; }); } }}>{L.tossNow}</button>}
         {phase === "run" && <button className="btn" onClick={end}>{L.endG}</button>}
         {phase === "finished" && <button className="btn primary" onClick={toLobby}>{L.toLobby}</button>}
         {inGame && <button className="btn" onClick={csv}>{L.csv}</button>}
@@ -998,9 +937,9 @@ function App() {
         <span className="small up">{flash || (conn === "online" ? L.sync : "")}</span></div>
       {session}
       {tab === "ses" ? <div>
-        {phase === "run" && S.mode === "shared" && <div className="card center"><Coin id={now() >= S.nextAt && !falling ? "a" + S.round : S.last ? S.last.r : 0} face={S.last ? S.last.o : "H"} mode={falling ? "drop" : now() >= S.nextAt ? "air" : ""} ms={TOSS_MS - 100} />
+        {phase === "run" && S.mode === "shared" && <div className="card center"><Coin id={now() >= S.nextAt && !falling ? "a" + S.round : S.last ? S.last.r : 0} face={S.last ? S.last.o : "H"} mode={falling || (since < TOSS_MS + SHOW_MS && now() < S.nextAt) ? "drop" : now() >= S.nextAt ? "air" : ""} ms={TOSS_MS - 100} />
           <div className="result">{falling || now() >= S.nextAt ? L.tossing : S.last ? `${L.round} ${S.last.r}: ${L[S.last.o]}` : L.firstToss}</div></div>}
-        {S.shown && <div className="card"><h3>{L.hist}</h3><Seq s={S.shown} /></div>}
+        {!solo && S.shown && <div className="card"><h3>{L.hist}</h3><Seq s={S.shown} /></div>}
         {graph}
         <div className="card"><h3>{inGame ? L.ranking : L.inRoom(players.length)}</h3>
           {inGame ? ranking(0, presence) : players.length ? players.map(([id, p]) => <span key={id} className={"pill " + (presence[id] ? "" : "off")}>{p.name}</span>) : <p className="muted">{L.need}</p>}</div>
@@ -1009,7 +948,7 @@ function App() {
           <Row t={L.own} d={L.ownD}><button className={"btn sm " + (cfg.mode === "own" ? "sel" : "")} aria-pressed={cfg.mode === "own"} aria-label={L.own} onClick={() => saveCfg({ mode: "own" })}>{cfg.mode === "own" ? "✓" : "○"}</button></Row>
           <Row t={L.shared} d={L.sharedD}><button className={"btn sm " + (cfg.mode === "shared" ? "sel" : "")} aria-pressed={cfg.mode === "shared"} aria-label={L.shared} onClick={() => saveCfg({ mode: "shared" })}>{cfg.mode === "shared" ? "✓" : "○"}</button></Row>
           <Row t={L.duration} d={L.durD(Math.max(1, Math.floor(cfg.durationMin * 60 / cfg.tossSec)))}>{num("durationMin", 1, 180, 1, L.min("").trim(), L.duration)}</Row>
-          <Row t={L.every} d={L.tossD}>{num("tossSec", 10, 300, 5, L.sec("").trim(), L.every)}</Row></div>
+          <Row t={L.every} d={L.tossD}>{num("tossSec", 5, 300, 5, L.sec("").trim(), L.every)}</Row></div>
         <div className="card"><h3>{L.s3}</h3>
           <Row t={L.rR} d={L.rRD}>{sw("allowRestart", L.rR)}</Row>
           {cfg.allowRestart && <Row stack t={L.rP}><select aria-label={L.rP} value={cfg.penalty} onChange={e => saveCfg({ penalty: e.target.value })}>{Object.entries(L.pen).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Row>}
@@ -1033,19 +972,16 @@ function App() {
       <h2>{L.how}</h2><Instructions L={L} cfg={cfg} />
       <h3 style={{ marginTop: 20 }}>{L.inRoom(players.length)}</h3><div>{players.map(([id, p]) => <span key={id} className={"pill " + (id === pid ? "me" : presence[id] ? "" : "off")}>{p.name}</span>)}</div>
       <div style={{ marginTop: 14 }}><button className="link" onClick={leave}>{L.leave}</button></div></div>, true);
-    if (phase === "finished" && !(since < TOSS_MS + 2000 && me.playing)) {
-      const h = S.mode === "own" && lsJson("own"), ranked = rows.filter(r => !r.bot && !r.out).sort((a, b) => b.score - a.score);
+    if (phase === "finished" && !(since < TOSS_MS + SHOW_MS && me.playing)) {
+      const ranked = rows.filter(r => !r.bot && !r.out).sort((a, b) => b.score - a.score);
       const place = myRow ? ranked.filter(r => r.score > myRow.score).length + 1 : 0;
       return page(<div><div className="card center"><h1>{L.over}</h1>{myRow && <div><div className="result">{myRow.out ? L.noRank : L.myRank(place, ranked.length)}</div><p className="tnum">{fmt(me.cap)}</p></div>}<p className="muted">{L.waitNext}</p></div>
         <div className="card"><h3>{L.ranking}</h3>{ranking(0)}</div>
-        {graph}{S.outcomes && <div className="card"><h3>{L.hist}</h3><Seq s={S.outcomes} /></div>}
-        {me.playing && h && h.gid === S.gid && <div className="card"><h3>{L.chart}</h3><Chart hist={h.hist} L={L} /></div>}
+        {graph}{seq && <div className="card"><h3>{L.hist}</h3><Seq s={seq} /></div>}
         <button className="link" onClick={leave}>{L.leave}</button></div>, true);
     }
     if (!me.playing) return page(<div><div className="notice">{L.late}</div>{S.shown && <div className="card"><h3>{L.hist}</h3><Seq s={S.shown} /></div>}{graph}{aside}</div>, true);
-    return page(S.mode === "shared"
-      ? <SharedToss key={S.gid} L={L} S={S} me={me} now={now} myBet={((room.bets || {})["r" + S.round] || {})[pid]} onBet={placeBet} onAuto={setAuto} onRestart={restartShared} graph={graph} aside={aside} />
-      : <OwnCoin key={S.gid} L={L} cfg={S.cfg} gid={S.gid} player={me} endsAt={S.endsAt} now={now} send={sendOwn} aside={aside} />);
+    return page(<ClassGame key={S.gid} L={L} S={S} me={me} now={now} myBet={((room.bets || {})["r" + S.round] || {})[pid]} onBet={placeBet} onAuto={setAuto} onRestart={restartClass} graph={graph} aside={aside} />);
   }
 
   return page(<div>
