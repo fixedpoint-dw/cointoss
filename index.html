@@ -60,7 +60,7 @@ button{touch-action:manipulation}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th{font-size:12px;color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:6px 4px}
 td{border-bottom:1px solid #1f2a48;padding:7px 4px} tr.me{background:#1d2a4d;font-weight:700}
-tr.out{opacity:.65} .r{text-align:right}
+tr.out{opacity:.65} .r{text-align:right} td.r{white-space:nowrap}
 .scroll{max-height:420px;overflow:auto}
 .pill{display:inline-block;background:#1d2540;border-radius:99px;padding:4px 12px;font-size:13px;margin:3px 4px 3px 0}
 .pill.me{background:#2b6cb0} .pill.off{opacity:.5}
@@ -96,7 +96,7 @@ tr.out{opacity:.65} .r{text-align:right}
 @keyframes shade{0%,80%,100%{transform:scale(1);opacity:1}40%{transform:scale(.6);opacity:.3}}
 @media (prefers-reduced-motion:reduce){.stage *{animation:none!important}}
 .keys{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin-top:4px}
-.keys span{display:inline-flex;align-items:center;gap:6px} .keys i{width:18px;border-top:3px solid;border-radius:2px} .keys i.bot{border-top-style:dashed}
+.keys span{display:inline-flex;align-items:center;gap:6px} .keys i{width:18px;border-top:3px solid;border-radius:2px} .keys i.dash{border-top-style:dashed}
 .center{text-align:center} .result{font-size:19px;font-weight:800}
 .err{color:#ffb0b0;font-size:13px;min-height:20px}
 @media(max-width:600px){
@@ -140,7 +140,7 @@ const DEFAULTS = {
   practice: false,
   bots: { cautious: false, kelly: false, bold: false, allin: false }
 };
-const LIVE_KEYS = ["allowRestart", "penalty", "allowAuto"];   // take effect during a running game
+const LIVE_KEYS = ["allowRestart", "penalty", "allowAuto", "durationMin", "tossSec"];   // take effect during a running game
 
 /* ================================================================
    게임 규칙 (순수 함수) / Game rules (pure functions). Money is integer cents.
@@ -218,6 +218,24 @@ function startGame(room, cfg, t) {
   return { state, players, names: room.names || null };
 }
 
+// Settings changed during a game. A new pace never leaves less time for the current round than
+// the shorter of what was left and one full round at the new pace. The new length counts from the start.
+function applyLive(room, patch, t) {
+  const s = room.state;
+  if (!s || s.phase !== "run") return undefined;
+  const old = s.cfg.tossSec * 1000;
+  Object.assign(s.cfg, patch);
+  s.act = t;
+  if (("tossSec" in patch || "durationMin" in patch) && s.nextAt) {
+    const step = s.cfg.tossSec * 1000;
+    if (s.nextAt > t) s.nextAt = step < old ? Math.min(s.nextAt, t + step) : s.nextAt - old + step;
+    const left = Math.max(1, Math.floor((s.startedAt + s.cfg.durationMin * 60000 + 1000 - s.nextAt) / step) + 1);
+    s.total = s.round + left - 1;
+    s.endsAt = s.nextAt + (left - 1) * step;
+  }
+  return room;
+}
+
 const scoreOf = (p, cfg) => cfg.penalty === "deduct" ? p.cap - (p.restarts || 0) * startCents(cfg) : p.cap;
 const isUnranked = (p, cfg) => cfg.penalty === "unranked" && (p.restarts || 0) > 0;
 
@@ -268,7 +286,7 @@ const fmt = c => {
   return s + "$" + d.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 const signed = c => (c > 0 ? "+" : "") + fmt(c);
-const pctf = r => { const v = r * 100; return (v > 0 ? "+" : "") + (Math.abs(v) >= 1e6 ? v.toExponential(1) : v.toLocaleString("en-US", { maximumFractionDigits: 1 })) + "%"; };
+const pctf = r => { const v = r * 100; return (v > 0 ? "+" : "") + (Math.abs(v) >= 1e15 ? v.toExponential(1) : Math.abs(v) >= 1e4 ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v) : v.toLocaleString("en-US", { maximumFractionDigits: 1 })) + "%"; };
 const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 
 const STR = {
@@ -310,7 +328,7 @@ en: {
   noBet: "No bet yet for this round.", autoOn: b => `Autotrade is on: ${b} every round.`, tossing: "Tossing…",
   autoNow: b => `Autotrade will bet ${b} this round.`,
   H: "Heads!", T: "Tails!", win: b => `You win ${b}`, lose: b => `You lose ${b}`, zero: "You had no bet",
-  firstToss: "First toss coming up", hist: "Tosses so far", chart: "Your money over time", chartAll: "Everyone's money over time", top3: "Top 3 now", rest: "Everyone else", me1: "You", afterFirst: "The graph starts after the first toss.",
+  firstToss: "First toss coming up", hist: "Tosses so far", chart: "Your money over time", chartAll: "Everyone's money over time", top1: "Leader now", top3: "Top 3 now", rest: "Everyone else", dashed: "Dashed: after a restart", logNote: "The scale is multiplied at each step, so very small and very large amounts both stay visible.", me1: "You", afterFirst: "The graph starts after the first toss.",
   invalid: "Enter a number, like 10 or 10%.", negative: "A bet can't be negative.", toobig: "You can't bet more than you have. Set to your maximum.",
   broke: "You're broke", brokeP: "You can keep watching the game and the ranking.", brokePen: { none: "", flag: "Restarting marks your name as restarted.", deduct: "The money you get again is subtracted from your score.", unranked: "If you restart, you are out of the ranking." },
   restart: "Restart",
@@ -326,7 +344,7 @@ en: {
   endG: "End game and save scores", endQ: "End the game now and save the scores?", tossNow: "Toss now",
   toLobby: "Back to waiting room", kick: "Remove all players", kickQ: "Remove every player? A game in progress is discarded without saving.",
   s1: "Mode and time", s2: "Rules", s3: "Restart and autotrade (live)", s4: "Benchmark bots", s5: "Other",
-  durD: n => `That is ${n} tosses.`, tossD: "The pace for both modes.",
+  durD: (n, run) => `That is ${n} tosses in all.` + (run ? " If this time has already passed, the game ends after the current round." : ""), tossD: "The pace for both modes. In a running game, a longer or shorter round starts right away.", live: "live",
   rR: "Allow restart when broke", rRD: "A broke player can begin again with the starting money.",
   rP: "Penalty for restarting", pen: { none: "No penalty", flag: "Mark as restarted, still ranked", deduct: "Subtract the extra money from score", unranked: "Mark as restarted, out of ranking" },
   rA: "Allow autotrade", rAD: "Players can have their bet repeated automatically.",
@@ -374,7 +392,7 @@ ko: {
   noBet: "이번 라운드에 아직 베팅하지 않았습니다.", autoOn: b => `자동 베팅 중: 라운드마다 ${b}.`, tossing: "던지는 중…",
   autoNow: b => `이번 라운드에 자동으로 ${b}를 베팅합니다.`,
   H: "Head!", T: "Tail!", win: b => `${b} 땄습니다`, lose: b => `${b} 잃었습니다`, zero: "베팅하지 않았습니다",
-  firstToss: "곧 첫 동전을 던집니다", hist: "지금까지의 결과", chart: "내 자금 변화", chartAll: "참가자별 자금 변화", top3: "현재 상위 3명", rest: "다른 참가자", me1: "나", afterFirst: "첫 동전을 던진 뒤부터 그래프가 나타납니다.",
+  firstToss: "곧 첫 동전을 던집니다", hist: "지금까지의 결과", chart: "내 자금 변화", chartAll: "참가자별 자금 변화", top1: "현재 1위", top3: "현재 상위 3명", rest: "다른 참가자", dashed: "점선: 재시작 이후", logNote: "눈금 한 칸마다 금액이 몇 배씩 커지므로 아주 적은 돈과 아주 큰 돈이 함께 보입니다.", me1: "나", afterFirst: "첫 동전을 던진 뒤부터 그래프가 나타납니다.",
   invalid: "10 또는 10%처럼 숫자를 입력하세요.", negative: "베팅은 음수일 수 없습니다.", toobig: "가진 돈보다 많이 걸 수 없습니다. 최대 금액으로 맞췄습니다.",
   broke: "파산했습니다", brokeP: "게임과 순위는 계속 볼 수 있습니다.", brokePen: { none: "", flag: "재시작하면 이름에 '재시작'이 표시됩니다.", deduct: "다시 받는 돈만큼 점수에서 빠집니다.", unranked: "재시작하면 순위에서 제외됩니다." },
   restart: "재시작",
@@ -390,7 +408,7 @@ ko: {
   endG: "게임 종료 및 기록 저장", endQ: "지금 게임을 끝내고 기록을 저장할까요?", tossNow: "지금 던지기",
   toLobby: "대기실로 돌아가기", kick: "전원 내보내기", kickQ: "모든 플레이어를 내보낼까요? 진행 중인 게임은 저장되지 않습니다.",
   s1: "방식과 시간", s2: "규칙", s3: "재시작과 자동 베팅 (즉시 적용)", s4: "벤치마크 봇", s5: "기타",
-  durD: n => `총 ${n}회 던집니다.`, tossD: "두 방식 모두에 적용됩니다.",
+  durD: (n, run) => `총 ${n}회 던집니다.` + (run ? " 이미 지난 시간으로 줄이면 이번 라운드를 끝으로 게임이 끝납니다." : ""), tossD: "두 방식 모두에 적용됩니다. 진행 중인 게임에서는 이번 라운드부터 바로 바뀝니다.", live: "즉시 적용",
   rR: "파산 시 재시작 허용", rRD: "파산한 플레이어가 시작 자금으로 다시 시작할 수 있습니다.",
   rP: "재시작 벌칙", pen: { none: "벌칙 없음", flag: "재시작 표시, 순위 유지", deduct: "다시 받은 돈을 점수에서 차감", unranked: "재시작 표시, 순위 제외" },
   rA: "자동 베팅 허용", rAD: "플레이어가 같은 베팅을 자동으로 반복할 수 있습니다.",
@@ -481,52 +499,97 @@ function Coin({ id, face, mode, ms }) {
     </div></div></div>;
 }
 
-/* Everyone's money after each round. Up to 8 lines get their own color; in a bigger
-   class only you and the current top 3 stand out and the rest stay in the background. */
+/* Money after each round, in two charts. Players first get their own line on an ordinary dollar scale.
+   Everyone together goes on a multiplying (log) scale, where $1 and $1,000,000 both stay readable.
+   Up to 8 lines get their own color; in a bigger class only you and the leader (for the admin, the
+   top 3) stand out from the grey. A line is dashed from the point where its player restarted. */
 const LINE_COLORS = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
+const LEAD = "#e8ecf3", GREY = "#6b7896";
+const cutName = n => [...n].length > 9 ? [...n].slice(0, 8).join("") + "…" : n, escName = n => n.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const tickText = d => d >= 1e15 ? "$" + d.toExponential(0) : d >= 1000 ? "$" + new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(d) : "$" + +d.toFixed(2);
+
+// Round amounts between lo and hi: even steps for a narrow range, 1-2-5 for a wide one, powers of ten beyond that
+function logTicks(lo, hi) {
+  const out = [], dec = Math.log10(hi / lo);
+  if (dec < 0.7) {
+    const raw = (hi - lo) / 5, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(m => m * p).find(v => v >= raw);
+    for (let k = Math.ceil(lo / step); k * step <= hi; k++) out.push(k * step);
+    return out;
+  }
+  const skip = Math.ceil(dec / 6);
+  for (let e = Math.floor(Math.log10(lo)); e <= Math.log10(hi); e++) (dec < 2.5 ? [1, 2, 5] : e % skip ? [] : [1]).forEach(m => { const v = m * 10 ** e; if (v >= lo && v <= hi) out.push(v); });
+  return out;
+}
+
+function Plot({ sig, make, height, label }) {
+  const el = useRef(null);
+  useEffect(() => { if (typeof Plotly !== "undefined" && el.current) { const [d, l] = make(); Plotly.react(el.current, d, l, { displayModeBar: false, responsive: true }); } }, [sig]);
+  useEffect(() => { const e = el.current; return () => { if (typeof Plotly !== "undefined" && e) Plotly.purge(e); }; }, []);
+  return <div ref={el} role="img" aria-label={label} style={{ height }}></div>;
+}
+
 function WealthChart({ L, lang, rounds, players, me, S, upTo }) {
-  const el = useRef(null), start = startCents(S.cfg), deduct = S.cfg.penalty === "deduct";
-  const ks = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b);
-  const series = players.filter(([, p]) => p.playing).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1)).map(([id, p]) => ({ id, name: p.name, me: id === me }))
+  const start = startCents(S.cfg), fl = floorOf(S.cfg);
+  const ks = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b), last = ks[ks.length - 1];
+  const series = players.filter(([, p]) => p.playing).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1)).map(([id, p]) => ({ id, name: p.name, me: id === me, again: (p.restarts || 0) > 0 }))
     .concat(Object.keys(S.bots || {}).map(k => ({ id: k, bot: true, name: BOTS[k].name[lang] })));
   const few = series.length <= 8;
-  let c = 1;
+  let c = me ? 1 : 0;
   series.forEach(s => {
-    s.pts = [[0, start]];
-    ks.forEach(r => { const g = rounds["r" + r], v = s.bot ? (g.bots || {})[s.id] : ((g.p || {})[s.id] || [])[1];
-      if (v != null) s.pts.push([r, v - (deduct && !s.bot ? ((g.p[s.id][2] || 0) * start) : 0)]); });
-    s.end = s.pts[s.pts.length - 1][1];
-    s.color = s.me ? LINE_COLORS[0] : few ? LINE_COLORS[(me ? c++ : c++ - 1) % 8] : null;
+    // solid: up to the first restart; dashed: from there on, starting with the jump back to the starting money
+    s.solid = [[0, start]]; s.dash = [];
+    let seen = 0;
+    ks.forEach(r => {
+      const g = rounds["r" + r], x = (g.p || {})[s.id], v = s.bot ? (g.bots || {})[s.id] : x && x[1];
+      if (v == null) return;
+      const n = (!s.bot && x[2]) || 0;
+      if (n > seen) { const from = s.dash.length ? s.dash : s.solid, p = from[from.length - 1]; if (!s.dash.length) s.dash.push([p[0], p[1], 1]); s.dash.push([p[0], start, 1]); seen = n; }
+      (seen ? s.dash : s.solid).push([r, v]);
+    });
+    s.pts = s.solid.concat(s.dash); s.end = s.pts[s.pts.length - 1];
+    s.color = s.me ? LINE_COLORS[0] : few ? LINE_COLORS[c++ % 8] : null;
   });
-  const best = [...series].sort((a, b) => b.end - a.end);
-  if (!few) series.forEach(s => { s.top = best.indexOf(s) < 3; s.color = s.color || (s.top ? "#e8ecf3" : "#56627f"); });
-  const sig = ks.join() + series.map(s => s.id + s.name + s.end).join() + lang + S.cfg.penalty + S.gid;
-  useEffect(() => {
-    if (!ks.length || typeof Plotly === "undefined" || !el.current) return;
-    const all = series.flatMap(s => s.pts.map(p => p[1])), hi = Math.max(...all), lo = Math.min(...all), fl = floorOf(S.cfg);
-    const log = lo >= 0 && hi / start > 20, Y = v => log ? Math.log10(Math.max(v, fl) / 100) : v / 100;
-    const last = ks[ks.length - 1], span = Math.max(1e-9, Y(hi) - Y(lo)), marks = [];
-    // name the line ends that matter, skipping any that would overlap
-    (series.length <= 4 ? [...best].sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0)) : [series.find(s => s.me), ...best.slice(0, few ? 1 : 3)]).forEach(s => {
-      if (s && !marks.includes(s) && marks.every(m => Math.abs(Y(m.end) - Y(s.end)) / span > 0.09)) marks.push(s); });
-    const cut = n => [...n].length > 9 ? [...n].slice(0, 8).join("") + "…" : n, esc = n => n.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-    Plotly.react(el.current, [...series].sort((a, b) => (a.me ? 2 : a.top ? 1 : 0) - (b.me ? 2 : b.top ? 1 : 0)).map(s => ({
-      x: s.pts.map(p => p[0]), y: s.pts.map(p => log ? Math.max(p[1], fl) / 100 : p[1] / 100), customdata: s.pts.map(p => fmt(p[1])), name: esc(s.name), mode: "lines+markers",
-      cliponaxis: false, line: { color: s.color, width: s.me ? 3.5 : few || s.top ? 2 : 1, dash: s.bot ? "dot" : "solid" }, marker: { color: s.color, line: { width: 0 }, size: s.pts.map((_, i) => i === s.pts.length - 1 ? (s.me ? 10 : few || s.top ? 8 : 4) : 1) },
-      hovertemplate: "%{customdata}<extra>" + esc(cut(s.name)) + "</extra>", showlegend: false })),
-      { margin: { l: 58, r: 76, t: 10, b: 40 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#9ea8bd" }, dragmode: false, hovermode: few ? "x unified" : "closest",
-        hoverlabel: { bgcolor: "#0b1122", bordercolor: "#263257", font: { color: "#e8ecf3" } },
-        annotations: marks.map(s => ({ x: s.pts[s.pts.length - 1][0], y: Y(s.end), text: s.me ? "<b>" + L.me1 + "</b>" : esc(cut(s.name)), showarrow: false, xanchor: "left", xshift: 8, font: { color: "#e8ecf3", size: 12 } })),
-        xaxis: { title: L.round, range: [0, Math.max(last, 5)], dtick: last > 12 ? undefined : 1, gridcolor: "rgba(255,255,255,.06)", zeroline: false, fixedrange: true },
-        yaxis: { tickprefix: "$", type: log ? "log" : "linear", nticks: 6, gridcolor: "rgba(255,255,255,.08)", zeroline: false, fixedrange: true } },
-      { displayModeBar: false, responsive: true });
-  }, [sig, !ks.length]);
-  useEffect(() => () => { if (typeof Plotly !== "undefined" && el.current) Plotly.purge(el.current); }, []);
-  const key = (k, color, text, bot, bold) => <span key={k}><i className={bot ? "bot" : ""} style={{ borderColor: color }}></i>{bold ? <b>{text}</b> : text}</span>;
-  return <div className="card"><h3>{L.chartAll}</h3>{!ks.length && <p className="muted small">{L.afterFirst}</p>}
-    <div ref={el} style={{ height: ks.length ? 300 : 0 }}></div>
-    {ks.length > 0 && <div className="keys">{few ? series.map(s => key(s.id, s.color, s.me ? s.name + " " + L.you : s.name, s.bot, s.me))
-      : [series.some(s => s.me) && key("me", LINE_COLORS[0], L.me1, false, true), key("top", "#e8ecf3", L.top3), key("rest", "#56627f", L.rest)]}</div>}</div>;
+  const best = [...series].sort((a, b) => b.end[1] - a.end[1]), tops = me ? 1 : 3, mine = series.find(s => s.me);
+  if (!few) series.forEach(s => { s.top = best.indexOf(s) < tops; s.color = s.color || (s.top ? LEAD : GREY); });
+  const label = s => (s.me ? "<b>" + L.me1 + "</b>" : escName(cutName(s.name))) + (s.again ? "<br>" + L.restarted(1) : "");
+  const sig = ks.join() + series.map(s => s.id + s.name + s.end[1] + s.again).join() + lang + S.gid;
+
+  const traces = (s, width, dot, y, hover) => [["solid", s.solid], ["dash", s.dash]].filter(([, p]) => p.length).map(([dash, p]) => ({
+    x: p.map(q => q[0]), y: p.map(q => y(q[1])), text: p.map(q => q[1] < fl ? fmt(q[1]) + " · " + L.brokeTag : fmt(q[1])), mode: "lines+markers", cliponaxis: false, showlegend: false,
+    line: { color: s.color, width, dash: dash === "dash" ? "5px,4px" : "solid" }, opacity: few || s.me || s.top ? 1 : 0.7,
+    marker: { color: s.color, opacity: 1, line: { width: 0 }, size: p.map(q => q === s.end ? dot : 1) },
+    hoverinfo: p.map(q => q[2] ? "skip" : "text"), hovertext: p.map(q => q[2] ? "" : (hover ? escName(s.name) + (s.again ? " (" + L.restarted(1) + ")" : "") + ": " : "") + (q[1] < fl ? fmt(q[1]) + " · " + L.brokeTag : fmt(q[1]))) }));
+  const layout = (yaxis, extra) => ({ margin: { l: 58, r: 80, t: 12, b: 38 }, paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { color: "#9ea8bd" }, dragmode: false, hovermode: "closest", hoverdistance: 30,
+    hoverlabel: { bgcolor: "#0b1122", bordercolor: "#263257", font: { color: "#e8ecf3" } },
+    xaxis: { title: { text: L.round, standoff: 6 }, range: [0, Math.max(last, 5)], dtick: last > 12 ? undefined : 1, gridcolor: "rgba(255,255,255,.06)", zeroline: false, fixedrange: true },
+    yaxis: { gridcolor: "rgba(255,255,255,.08)", zeroline: false, fixedrange: true, ...yaxis }, ...extra });
+  const tag = (s, y) => ({ x: s.end[0], y, text: label(s), showarrow: false, xanchor: "left", align: "left", xshift: 8, font: { color: "#e8ecf3", size: 12 } });
+
+  const all = series.flatMap(s => s.pts.map(p => p[1])), anyBroke = all.some(v => v < fl), alive = all.filter(v => v >= fl);
+  // Everyone below the broke line sits on one "broke" row at the bottom
+  const loA = Math.min(...alive) / 100, hi = Math.max(...alive, start * 1.2) / 100;
+  const drawAll = () => {
+    const bot = anyBroke ? fl / 100 * 0.3 : Math.min(loA, start / 120), pad = (hi / bot) ** 0.06, y = v => v < fl ? bot : v / 100, Y = v => Math.log10(y(v));
+    const span = Math.log10(hi / bot), marks = [];
+    [mine, ...best.slice(0, few ? series.length : tops)].forEach(s => {
+      if (s && !marks.includes(s) && marks.every(m => Math.abs(Y(m.end[1]) - Y(s.end[1])) / span > (m.again || s.again ? 0.15 : 0.09))) marks.push(s); });
+    const ticks = logTicks(anyBroke ? fl / 100 : bot, hi * pad);
+    return [[...series].sort((a, b) => (a.me ? 2 : a.top ? 1 : 0) - (b.me ? 2 : b.top ? 1 : 0)).flatMap(s => traces(s, s.me ? 3.5 : few || s.top ? 2 : 1, s.me ? 10 : few || s.top ? 8 : 4, y, true)),
+      layout({ type: "log", range: [Math.log10(bot / pad), Math.log10(hi * pad)], tickvals: (anyBroke ? [bot] : []).concat(ticks), ticktext: (anyBroke ? [L.brokeTag] : []).concat(ticks.map(tickText)) }, { annotations: marks.map(s => tag(s, Y(s.end[1]))) })];
+  };
+  const drawMine = () => {
+    const v = mine.pts.map(p => p[1] / 100), a = Math.min(...v), b = Math.max(...v), pad = Math.max((b - a) * 0.08, start / 5000);
+    return [traces(mine, 3, 10, q => q / 100, false), layout({ range: [a - pad, b + pad], nticks: 5, tickprefix: "$" }, { annotations: [tag(mine, mine.end[1] / 100)] })];
+  };
+  const key = (k, color, text, dash, bold) => <span key={k}><i className={dash ? "dash" : ""} style={{ borderColor: color }}></i>{bold ? <b>{text}</b> : text}</span>;
+  const nm = s => s.name + (s.me ? " " + L.you : "") + (s.again ? ` (${L.restarted(1)})` : "");
+  if (!ks.length) return <div className="card"><h3>{L.chartAll}</h3><p className="muted small">{L.afterFirst}</p></div>;
+  return <div>
+    {mine && <div className="card"><h3>{L.chart}</h3><Plot sig={sig} make={drawMine} height={210} label={L.chart} /></div>}
+    <div className="card"><h3>{L.chartAll}</h3><Plot sig={sig} make={drawAll} height={330} label={L.chartAll} />
+      <div className="keys">{few ? series.map(s => key(s.id, s.color, nm(s), s.again, s.me))
+        : [mine && key("me", LINE_COLORS[0], nm(mine), mine.again, true), key("top", LEAD, tops === 1 ? L.top1 : L.top3), key("rest", GREY, L.rest), series.some(s => s.again) && key("again", GREY, L.dashed, true)]}</div>
+      {hi / loA > 10 && <p className="muted small">{L.logNote}</p>}</div></div>;
 }
 
 // Shared by both modes: amount / percent, text box and slider
@@ -557,7 +620,7 @@ function Ranking({ L, lang, rows, me, start, deduct, limit, presence }) {
   let shown = rows.slice(0, limit || rows.length);
   const mine = rows.find(r => r.id === me);
   if (mine && !shown.includes(mine)) shown = shown.concat([mine]);
-  return <div className="scroll"><table><thead><tr><th style={{ width: 34 }}>#</th><th>{L.player}</th><th className="r">{L.money}</th><th className="r">{deduct ? L.score : L.ret}</th></tr></thead>
+  return <div className={limit ? "" : "scroll"}><table><thead><tr><th style={{ width: 34 }}>#</th><th>{L.player}</th><th className="r">{L.money}</th><th className="r">{deduct ? L.score : L.ret}</th></tr></thead>
     <tbody>{shown.map(r => <tr key={r.id} className={(r.id === me ? "me " : "") + (r.out ? "out" : "")}>
       <td className="tnum">{r.out ? "–" : r.rank}</td>
       <td>{r.bot ? BOTS[r.id].name[lang] : r.name}{r.id === me && " " + L.you}
@@ -773,7 +836,6 @@ function App() {
     if (phase === "run" && me && me.playing && !confirm(L.leaveQ)) return;
     wasIn.current = false; ok(ref("room").update({ ["players/" + pid]: null, ...(me ? { ["names/" + nameKey(me.name)]: null } : {}) })); depart(); setView("lobby");
   }
-  function touch(extra) { return ref("room/state").update({ act: now(), closed: null, ...(extra || {}) }); }
   const placeBet = b => ok(ref(`room/bets/r${S.round}/${pid}`).set({ b }));
   const setAuto = a => ok(ref(`room/players/${pid}/auto`).set(a));
   const restartClass = () => ok(roomTx(r => {
@@ -787,7 +849,9 @@ function App() {
     const next = { ...cfg, ...patch };
     D.cfg = next; force(x => x + 1);
     ok(ref("config").set(next).then(() => { setFlash(L.saved); setTimeout(() => setFlash(""), 1500); }));
-    if (phase === "run") { const u = {}; LIVE_KEYS.forEach(k => { if (k in patch) u["cfg/" + k] = patch[k]; }); if (Object.keys(u).length) touch(u); }
+    const live = {};
+    LIVE_KEYS.forEach(k => { if (k in patch) live[k] = patch[k]; });
+    if (phase === "run" && Object.keys(live).length) ok(roomTx(r => applyLive(r, live, now())));
   }
   async function start() {
     setErr("");
@@ -947,8 +1011,8 @@ function App() {
         <div className="card"><h3>{L.s1}</h3>
           <Row t={L.own} d={L.ownD}><button className={"btn sm " + (cfg.mode === "own" ? "sel" : "")} aria-pressed={cfg.mode === "own"} aria-label={L.own} onClick={() => saveCfg({ mode: "own" })}>{cfg.mode === "own" ? "✓" : "○"}</button></Row>
           <Row t={L.shared} d={L.sharedD}><button className={"btn sm " + (cfg.mode === "shared" ? "sel" : "")} aria-pressed={cfg.mode === "shared"} aria-label={L.shared} onClick={() => saveCfg({ mode: "shared" })}>{cfg.mode === "shared" ? "✓" : "○"}</button></Row>
-          <Row t={L.duration} d={L.durD(Math.max(1, Math.floor(cfg.durationMin * 60 / cfg.tossSec)))}>{num("durationMin", 1, 180, 1, L.min("").trim(), L.duration)}</Row>
-          <Row t={L.every} d={L.tossD}>{num("tossSec", 5, 300, 5, L.sec("").trim(), L.every)}</Row></div>
+          <Row t={<span>{L.duration}<span className="tag">{L.live}</span></span>} d={L.durD(phase === "run" && S.total ? S.total : Math.max(1, Math.floor(cfg.durationMin * 60 / cfg.tossSec)), phase === "run")}>{num("durationMin", 1, 180, 1, L.min("").trim(), L.duration)}</Row>
+          <Row t={<span>{L.every}<span className="tag">{L.live}</span></span>} d={L.tossD}>{num("tossSec", 5, 300, 5, L.sec("").trim(), L.every)}</Row></div>
         <div className="card"><h3>{L.s3}</h3>
           <Row t={L.rR} d={L.rRD}>{sw("allowRestart", L.rR)}</Row>
           {cfg.allowRestart && <Row stack t={L.rP}><select aria-label={L.rP} value={cfg.penalty} onChange={e => saveCfg({ penalty: e.target.value })}>{Object.entries(L.pen).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Row>}
