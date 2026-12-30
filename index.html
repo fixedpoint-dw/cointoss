@@ -86,7 +86,7 @@ tr.out{opacity:.65} .r{text-align:right} td.r{white-space:nowrap}
 .stage.air .lift{animation:liftUp .35s cubic-bezier(.2,.7,.4,1) both} .stage.air .coin3d{animation:spin .42s linear infinite}
 .stage.air .shadow{opacity:.3;transform:scale(.6)}
 .stage.drop .lift{animation:liftDrop var(--ms) both} .stage.drop .coin3d{animation:turn var(--ms) cubic-bezier(.25,.5,.5,1) both}
-.stage.back.toss .coin3d,.stage.back.drop .coin3d{animation:turn var(--ms) cubic-bezier(.3,.45,.45,1) both,home .5s ease-in-out calc(var(--ms) + 1500ms) forwards}
+.stage.back.toss .coin3d,.stage.back.drop .coin3d{animation:turn var(--ms) cubic-bezier(.3,.45,.45,1) both,home var(--home) ease-in-out calc(var(--ms) + var(--hold)) forwards}
 @keyframes home{from{transform:rotateX(var(--end))}to{transform:rotateX(calc(var(--end) + 180deg))}}
 @keyframes spin{from{transform:rotateX(0)}to{transform:rotateX(360deg)}}
 @keyframes turn{from{transform:rotateX(var(--from))}82%,to{transform:rotateX(var(--end))}}
@@ -155,8 +155,13 @@ const BOTS = {
   allin:    { pct: () => 100, name: { en: "All-in Bot", ko: "올인 봇" },
               desc: { en: "Bets everything every time", ko: "매번 전액 베팅" } }
 };
-const TOSS_MS = 1300;        // how long the coin takes to land; results stay hidden until then
-const SHOW_MS = 2200;        // how long the landed side stays up, including the turn back to heads
+// How long the coin takes to land (results stay hidden until then), how long the result stays up, and how
+// long the turn back to heads takes. Rounds too short for the full show get all three scaled down.
+function coinTimes(sec) {
+  const f = Math.min(1, sec * 750 / 3300);
+  return { toss: 1300 * f, hold: 1500 * f, home: 500 * f, all: 3300 * f + (f < 1 ? 0 : 200) };
+}
+const SEQ_MAX = 60;          // recent results kept for display; the full record is in games/
 
 const floorOf = cfg => cfg.start;                       // broke below 1% of the start (start $ == 1% in cents)
 const startCents = cfg => Math.round(cfg.start * 100);
@@ -182,7 +187,7 @@ function settleRound(room, expectRound, draw, t) {
     const heads = draw(id), o = heads ? "H" : "T", x = applyToss(p, bet, heads, s.cfg);
     p.cap = x.cap; p.busted = x.busted; p.n = (p.n || 0) + 1;
     p.last = { r: s.round, b: x.b, d: x.d, o };
-    if (s.mode === "own") p.seq = (p.seq || "") + o;
+    if (s.mode === "own") p.seq = ((p.seq || "") + o).slice(-SEQ_MAX);
     if (x.b > 0) { p.bn = (p.bn || 0) + 1; active = true; }
     if (x.busted) p.auto = null;
   });
@@ -191,7 +196,7 @@ function settleRound(room, expectRound, draw, t) {
     if (cap >= floorOf(s.cfg)) s.bots[k] = applyToss({ cap }, cap * BOTS[k].pct(s.cfg.headsPct) / 100, draw(k), s.cfg).cap;
   });
   s.last = { r: s.round, at: t };
-  if (s.mode === "shared") { s.last.o = draw("all") ? "H" : "T"; s.outcomes = (s.outcomes || "") + s.last.o; }
+  if (s.mode === "shared") { s.last.o = draw("all") ? "H" : "T"; s.outcomes = ((s.outcomes || "") + s.last.o).slice(-SEQ_MAX); }
   if (active) s.act = t;
   room.bets = null;
   if (s.round >= s.total) { s.phase = "finished"; s.act = t; }
@@ -229,7 +234,7 @@ function applyLive(room, patch, t) {
   if (("tossSec" in patch || "durationMin" in patch) && s.nextAt) {
     const step = s.cfg.tossSec * 1000;
     if (s.nextAt > t) s.nextAt = step < old ? Math.min(s.nextAt, t + step) : s.nextAt - old + step;
-    const left = Math.max(1, Math.floor((s.startedAt + s.cfg.durationMin * 60000 + 1000 - s.nextAt) / step) + 1);
+    const left = Math.max(1, Math.floor((s.startedAt + s.cfg.durationMin * 60000 + Math.min(1000, step * 0.3) - s.nextAt) / step) + 1);
     s.total = s.round + left - 1;
     s.endsAt = s.nextAt + (left - 1) * step;
   }
@@ -344,7 +349,7 @@ en: {
   endG: "End game and save scores", endQ: "End the game now and save the scores?", tossNow: "Toss now",
   toLobby: "Back to waiting room", kick: "Remove all players", kickQ: "Remove every player? A game in progress is discarded without saving.",
   s1: "Mode and time", s2: "Rules", s3: "Restart and autotrade (live)", s4: "Benchmark bots", s5: "Other",
-  durD: (n, run) => `That is ${n} tosses in all.` + (run ? " If this time has already passed, the game ends after the current round." : ""), tossD: "The pace for both modes. In a running game, a longer or shorter round starts right away.", live: "live",
+  durD: (n, run) => `That is ${n} tosses in all.` + (run ? " If this time has already passed, the game ends after the current round." : ""), tossD: "The pace for both modes. In a running game, a longer or shorter round starts right away. The shortest is 0.5 seconds. Below about 5 seconds there is little time to bet by hand, so allow autotrade.", live: "live",
   rR: "Allow restart when broke", rRD: "A broke player can begin again with the starting money.",
   rP: "Penalty for restarting", pen: { none: "No penalty", flag: "Mark as restarted, still ranked", deduct: "Subtract the extra money from score", unranked: "Mark as restarted, out of ranking" },
   rA: "Allow autotrade", rAD: "Players can have their bet repeated automatically.",
@@ -408,7 +413,7 @@ ko: {
   endG: "게임 종료 및 기록 저장", endQ: "지금 게임을 끝내고 기록을 저장할까요?", tossNow: "지금 던지기",
   toLobby: "대기실로 돌아가기", kick: "전원 내보내기", kickQ: "모든 플레이어를 내보낼까요? 진행 중인 게임은 저장되지 않습니다.",
   s1: "방식과 시간", s2: "규칙", s3: "재시작과 자동 베팅 (즉시 적용)", s4: "벤치마크 봇", s5: "기타",
-  durD: (n, run) => `총 ${n}회 던집니다.` + (run ? " 이미 지난 시간으로 줄이면 이번 라운드를 끝으로 게임이 끝납니다." : ""), tossD: "두 방식 모두에 적용됩니다. 진행 중인 게임에서는 이번 라운드부터 바로 바뀝니다.", live: "즉시 적용",
+  durD: (n, run) => `총 ${n}회 던집니다.` + (run ? " 이미 지난 시간으로 줄이면 이번 라운드를 끝으로 게임이 끝납니다." : ""), tossD: "두 방식 모두에 적용됩니다. 진행 중인 게임에서는 이번 라운드부터 바로 바뀝니다. 최소 0.5초입니다. 5초보다 짧으면 직접 베팅할 시간이 거의 없으니 자동 베팅을 허용하세요.", live: "즉시 적용",
   rR: "파산 시 재시작 허용", rRD: "파산한 플레이어가 시작 자금으로 다시 시작할 수 있습니다.",
   rP: "재시작 벌칙", pen: { none: "벌칙 없음", flag: "재시작 표시, 순위 유지", deduct: "다시 받은 돈을 점수에서 차감", unranked: "재시작 표시, 순위 제외" },
   rA: "자동 베팅 허용", rAD: "플레이어가 같은 베팅을 자동으로 반복할 수 있습니다.",
@@ -490,9 +495,10 @@ const Face = React.memo(({ f }) => <svg viewBox="0 0 200 200" aria-hidden="true"
 </svg>);
 // mode: "air" = spinning, result not known yet; "toss" = up and down; "drop" = coming down; "" = at rest.
 // The coin always rests on heads: after showing tails for a moment it turns back.
-function Coin({ id, face, mode, ms }) {
+function Coin({ id, face, mode, ms, times }) {
+  const T = times || coinTimes(60);
   const end = (mode === "air" ? 0 : -14) + (face === "T" && mode ? 180 : 0);
-  return <div key={id + mode} role="img" aria-label={mode === "air" ? "" : face} className={"stage " + (mode || "") + (mode && face === "T" ? " back" : "")} style={{ "--ms": (ms || 800) + "ms", "--from": (end - (mode === "drop" ? 1080 : 1800)) + "deg", "--end": end + "deg" }}>
+  return <div key={id + mode} role="img" aria-label={mode === "air" ? "" : face} className={"stage " + (mode || "") + (mode && face === "T" ? " back" : "")} style={{ "--ms": (ms || T.toss * 0.92) + "ms", "--hold": T.hold + "ms", "--home": T.home + "ms", "--from": (end - (mode === "drop" ? 1080 : 1800)) + "deg", "--end": end + "deg" }}>
     <div className="shadow"></div><div className="lift"><div className="coin3d">
       {[-4, -3, -2, -1, 0, 1, 2, 3, 4].map(z => <div key={z} className="edge" style={{ transform: `translateZ(${z}px)` }}></div>)}
       <div className="face" style={{ transform: "translateZ(5px)" }}><Face f="H" /></div><div className="face" style={{ transform: "rotateX(180deg) translateZ(5px)" }}><Face f="T" /></div>
@@ -521,16 +527,43 @@ function logTicks(lo, hi) {
   return out;
 }
 
+// Redraws at once when rounds are slow. When they are quick it rests between redraws, longer on slow phones.
 function Plot({ sig, make, height, label }) {
-  const el = useRef(null);
-  useEffect(() => { if (typeof Plotly !== "undefined" && el.current) { const [d, l] = make(); Plotly.react(el.current, d, l, { displayModeBar: false, responsive: true }); } }, [sig]);
+  const el = useRef(null), next = useRef(0), latest = useRef(make);
+  latest.current = make;
+  useEffect(() => {
+    const id = setTimeout(() => {
+      if (typeof Plotly === "undefined" || !el.current) return;
+      const t = performance.now(), [d, l] = latest.current();
+      Plotly.react(el.current, d, l, { displayModeBar: false, responsive: true });
+      next.current = performance.now() + Math.min(8000, (performance.now() - t) * 6);
+    }, Math.max(0, next.current - performance.now()));
+    return () => clearTimeout(id);
+  }, [sig]);
   useEffect(() => { const e = el.current; return () => { if (typeof Plotly !== "undefined" && e) Plotly.purge(e); }; }, []);
   return <div ref={el} role="img" aria-label={label} style={{ height }}></div>;
 }
 
-function WealthChart({ L, lang, rounds, players, me, S, upTo }) {
+// Long games: about 150 evenly spaced rounds are enough to draw, plus the rounds where someone went broke
+function pickRounds(rounds, upTo, me, fl) {
+  const all = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b);
+  if (all.length <= 200) return all;
+  const step = Math.ceil(all.length / 150), P = r => rounds["r" + r].p || {};
+  const crash = all.filter(r => Object.values(P(r)).some(x => x[1] < fl)), few = crash.length <= 150;
+  const keep = new Set((few ? crash : crash.filter(r => me && P(r)[me] && P(r)[me][1] < fl)).slice(-150));
+  return all.filter((r, i) => i % step === 0 || i === all.length - 1 || keep.has(r));
+}
+
+function WealthChart(props) {
+  // Built once per round, not on every clock tick
+  const { S, lang, rounds, count, players, me, upTo } = props;
+  const who = players.map(([id, p]) => id + p.name + p.playing + (p.restarts || 0)).join();
+  return React.useMemo(() => <WealthCharts {...props} />, [S.gid, lang, rounds, count, who, me, upTo]);
+}
+
+function WealthCharts({ L, lang, rounds, players, me, S, upTo }) {
   const start = startCents(S.cfg), fl = floorOf(S.cfg);
-  const ks = Object.keys(rounds || {}).map(k => +k.slice(1)).filter(r => r <= upTo).sort((a, b) => a - b), last = ks[ks.length - 1];
+  const ks = pickRounds(rounds, upTo, me, fl), last = ks[ks.length - 1];
   const series = players.filter(([, p]) => p.playing).sort((a, b) => a[1].at - b[1].at || (a[0] < b[0] ? -1 : 1)).map(([id, p]) => ({ id, name: p.name, me: id === me, again: (p.restarts || 0) > 0 }))
     .concat(Object.keys(S.bots || {}).map(k => ({ id: k, bot: true, name: BOTS[k].name[lang] })));
   const few = series.length <= 8;
@@ -671,7 +704,7 @@ function Practice({ L, cfg, aside }) {
   const [, redraw] = useState(0);
   const s = g.current;
   // Money, graph and text wait until the coin has landed
-  const flying = !!last && Date.now() - last.at < last.ms, cap = flying ? last.was : s.cap, up = !!last && Date.now() - last.at < last.ms + SHOW_MS;
+  const flying = !!last && Date.now() - last.at < last.ms, cap = flying ? last.was : s.cap, up = !!last && Date.now() - last.at < last.ms + 2200;
 
   function flip() {
     if (s.busted) return false;
@@ -723,9 +756,10 @@ function Practice({ L, cfg, aside }) {
 function ClassGame({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, aside }) {
   const cfg = S.cfg, auto = cfg.allowAuto && me.auto, [bet, setBet] = useState(auto ? { text: String(auto.v), unit: auto.u } : { text: "0", unit: "$" }), [msg, setMsg] = useState(null);
   const remain = S.nextAt - now(), closed = remain <= 0, last = S.last;
-  const falling = !!last && now() - last.at < TOSS_MS, air = closed && S.phase === "run" && !falling, spinning = air || falling;
+  const times = coinTimes(cfg.tossSec), hot = Math.min(6000, cfg.tossSec * 300), quick = cfg.tossSec < 5;
+  const falling = !!last && now() - last.at < times.toss, air = closed && S.phase === "run" && !falling, spinning = air || falling;
   const mine = last && me.last && me.last.r === last.r ? me.last : null, side = last && (last.o || (mine && mine.o));   // no side: you were out this round
-  const up = !!last && !!side && now() - last.at < TOSS_MS + SHOW_MS;
+  const up = !!last && !!side && now() - last.at < times.all;
   const cap = falling && mine ? me.cap - mine.d : me.cap;
   const read = () => {
     const p = parseBet(bet.text, bet.unit, me.cap);
@@ -736,15 +770,15 @@ function ClassGame({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, asid
   // With autotrade on, the bet box edits the autotrade bet itself, from this round on.
   const typed = parseBet(bet.text, bet.unit, cap);
   const idle = !typed.error && (auto ? typed.u === auto.u && typed.v === auto.v && !myBet : typed.c === 0 && !myBet);
-  const place = () => { if (closed || idle) return; const p = read(); if (!p) return; if (auto) onAuto(p.v > 0 ? { u: p.u, v: p.v } : null); else onBet(p.c); };
+  const place = () => { if (idle || (closed && !auto)) return; const p = read(); if (!p) return; if (auto) onAuto(p.v > 0 ? { u: p.u, v: p.v } : null); else onBet(p.c); };
   const status = myBet ? (myBet.b > 0 ? L.placed(fmt(myBet.b)) : L.sitting) : auto ? L.autoNow(fmt(Math.min(cap, autoBet(me.auto, cap)))) : L.noBet;
   return <div className="cols"><div>
     <div className="card">
       <div className="btns" style={{ flexWrap: "nowrap", marginBottom: 12 }}><b className="tnum" style={{ whiteSpace: "nowrap" }}>{L.round} {S.round} / {S.total}</b>
-        <div className={"bar " + (remain < 6000 ? "hot" : "")}><div style={{ width: Math.max(0, Math.min(100, remain / cfg.tossSec / 10)) + "%" }}></div></div>
-        <span className={"clock tnum " + (remain < 6000 ? "hot" : "")}>{mmss(remain)}</span></div>
-      <Coin id={air ? "a" + S.round : last ? last.r : 0} face={air || !side ? "H" : side} mode={air ? "air" : up ? "drop" : ""} ms={TOSS_MS - 100} />
-      <div className="center" aria-live="polite">
+        <div className={"bar " + (remain < hot ? "hot" : "")}><div style={{ width: Math.max(0, Math.min(100, remain / cfg.tossSec / 10)) + "%" }}></div></div>
+        <span className={"clock tnum " + (remain < hot ? "hot" : "")}>{mmss(remain)}</span></div>
+      <Coin id={air ? "a" + S.round : last ? last.r : 0} face={air || !side ? "H" : side} mode={air ? "air" : up ? "drop" : ""} times={times} />
+      <div className="center" aria-live={quick ? "off" : "polite"}>
         <div className={"result " + (!spinning && mine && mine.b ? (mine.d > 0 ? "up" : "down") : "")}>
           {spinning ? L.tossing : !last ? L.firstToss : <span>{L.round} {last.r}{side && ": " + L[side]} {mine && (mine.b ? (mine.d > 0 ? L.win : L.lose)(fmt(mine.b)) : L.zero)}</span>}</div></div>
       <div className="kv"><Box k={L.wealth} v={fmt(cap)} /></div>
@@ -752,10 +786,10 @@ function ClassGame({ L, S, me, myBet, now, onBet, onAuto, onRestart, graph, asid
     </div>
     {S.phase !== "run" ? null : me.busted && !falling ? <Broke L={L} cfg={cfg} onRestart={onRestart} /> :
     <div className="card"><h3>{L.bet}</h3>
-      <BetBox L={L} cap={cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} disabled={closed} onEnter={place} />
+      <BetBox L={L} cap={cap} bet={bet} setBet={b => { setMsg(null); setBet(b); }} onEnter={place} />
       <div className="err" role="alert">{msg}</div>
       <div className="btns">
-        <button className="btn primary" style={{ flex: 1, minWidth: 130 }} disabled={closed || idle} onClick={place}>{auto ? L.updAuto : myBet ? L.update : L.place}</button>
+        <button className="btn primary" style={{ flex: 1, minWidth: 130 }} disabled={idle || (closed && !auto && !quick)} onClick={place}>{auto ? L.updAuto : myBet ? L.update : L.place}</button>
         {cfg.allowAuto && (auto ? <button className="btn warn" onClick={() => onAuto(null)}>{L.autoStop}</button>
           : <button className="btn success" onClick={() => { const p = read(); if (p && p.c > 0) onAuto({ u: p.u, v: p.v }); else if (p) setMsg(L.invalid); }}>{L.auto}</button>)}
       </div>
@@ -778,7 +812,7 @@ function App() {
   const [pid] = useState(() => { let p = lsGet("pid"); if (!p) { p = "p" + Math.random().toString(36).slice(2, 12); lsSet("pid", p); } return p; });
   // Live copies of the database; the 250 ms tick redraws from them
   const D = useRef({ room: null, roomLoaded: false, presence: null, cfg: DEFAULTS, cfgLoaded: false, lb: [], offset: 0, connected: false, denied: false, born: Date.now() }).current;
-  const wasIn = useRef(false), busy = useRef(false), restored = useRef(false), held = useRef(null);
+  const lastTick = useRef(0), wasIn = useRef(false), busy = useRef(false), restored = useRef(false), held = useRef(null);
 
   const now = () => Date.now() + D.offset;
   const room = D.room || {}, S = room.state || { phase: "lobby" }, phase = S.phase || "lobby";
@@ -789,9 +823,11 @@ function App() {
   useEffect(() => { document.documentElement.lang = lang; document.title = L.brand; }, [lang]);
   useEffect(() => {
     // A worker keeps ticking in background tabs, where normal timers slow down
-    const tick = () => force(x => x + 1);
+    const tick = () => { lastTick.current = Date.now(); force(x => x + 1); };
+    // Every 250 ms, or 100 ms when rounds are short
+    const beat = () => { const s = (D.room || {}).state || {}; if (Date.now() - lastTick.current >= (s.phase === "run" && s.cfg.tossSec < 5 ? 95 : 245)) tick(); };
     let w = null;
-    try { w = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),250)"], { type: "text/javascript" }))); w.onmessage = tick; } catch (e) {}
+    try { w = new Worker(URL.createObjectURL(new Blob(["setInterval(()=>postMessage(0),50)"], { type: "text/javascript" }))); w.onmessage = beat; } catch (e) {}
     const iv = setInterval(tick, 500);
     if (db) {
       const bad = e => { console.warn(e); D.denied = true; };
@@ -874,7 +910,7 @@ function App() {
     if (!r || !r.state || !r.state.last) return;
     const p = {};
     realPlayers(r).forEach(([id, x]) => { if (x.last && x.last.r === round) p[id] = [x.last.b, x.cap, x.restarts || 0, x.last.o]; });
-    await ref(`games/${r.state.gid}/rounds/r${round}`).set({ o: r.state.last.o || null, at: r.state.last.at, p, bots: r.state.bots || null });
+    ref(`games/${r.state.gid}/rounds/r${round}`).set({ o: r.state.last.o || null, at: r.state.last.at, p, bots: r.state.bots || null }).catch(e => console.warn(e));
   }
   const finish = gid => roomTx(r => { const s = r.state; if (!s || s.phase !== "run" || s.gid !== gid) return undefined; s.phase = "finished"; s.act = now(); r.bets = null; return r; });
   function end() { if (confirm(L.endQ)) ok(finish(S.gid)); }
@@ -909,7 +945,8 @@ function App() {
 
   /* ---------- automation: runs in every open browser, the admin's first ---------- */
   // Each step is a transaction, so when two browsers try at once only one takes effect.
-  const lag = useRef(1000 + Math.random() * 2000).current;
+  const pace = phase === "run" ? S.cfg.tossSec : 60;
+  const lag = useRef(1000 + Math.random() * 2000).current * Math.min(1, pace / 10);   // short rounds can't wait as long for the admin's browser
   useEffect(() => {
     if (conn !== "online" || !D.room || busy.current) return;
     const t = now() - (adminOk ? 0 : lag), idle = !!S.act && now() - S.act > IDLE_MS;
@@ -925,7 +962,7 @@ function App() {
     }
     else if (phase === "run" && t >= S.endsAt) job = () => finish(S.gid);
     else if (phase === "finished" && !S.saved && now() - S.act > (adminOk ? 0 : lag)) job = saveScores;
-    if (job) { busy.current = true; job().catch(e => console.warn(e)).finally(() => setTimeout(() => { busy.current = false; }, 300)); }
+    if (job) { busy.current = true; job().catch(e => console.warn(e)).finally(() => setTimeout(() => { busy.current = false; }, pace < 5 ? 0 : 300)); }
   });
 
   // Return to the room after a refresh; go back to the first page when removed
@@ -939,23 +976,24 @@ function App() {
   // Everyone's money after each round, for the graph
   const graphId = S.gid && conn !== "denied" ? S.gid : null;
   useEffect(() => {
-    D.rounds = null;
+    D.rounds = {}; D.roundCount = 0;
     if (!db || !graphId) return;
-    const r = ref("games/" + graphId + "/rounds"), cb = r.on("value", s => { D.rounds = s.val() || {}; }, e => console.warn(e));
-    return () => r.off("value", cb);
+    // One small message per round instead of the whole record again
+    const mine = D.rounds, r = ref("games/" + graphId + "/rounds"), cb = r.on("child_added", s => { mine[s.key] = s.val(); D.roundCount++; }, e => console.warn(e));
+    return () => r.off("child_added", cb);
   }, [graphId]);
 
   /* ---------- screens ---------- */
   const inGame = phase === "run" || phase === "finished";
   const liveRows = inGame ? rankRows(room, S.bots).map(r => ({ ...r, flagged: S.cfg.penalty !== "none" })) : [];
   // While the coin is falling, keep showing the ranking and history from before the toss
-  const since = inGame && S.last ? now() - S.last.at : Infinity, falling = since < TOSS_MS;
+  const since = inGame && S.last ? now() - S.last.at : Infinity, times = coinTimes(inGame ? S.cfg.tossSec : 60), falling = since < times.toss;
   if (!falling || !held.current || held.current.gid !== S.gid) held.current = { gid: S.gid, rows: liveRows };
   const rows = falling ? held.current.rows : liveRows;
   const seq = S.mode === "own" ? (me && me.seq) || "" : S.outcomes || "";
   S.shown = falling && (S.mode === "shared" || (me && me.last && me.last.r === S.last.r)) ? seq.slice(0, -1) : seq;
   const solo = S.mode === "own";
-  const graph = inGame ? <WealthChart key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} players={players} me={me && me.playing ? pid : null} S={S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
+  const graph = inGame ? <WealthChart key={"g" + S.gid} L={L} lang={lang} rounds={D.rounds} count={D.roundCount} players={players} me={me && me.playing ? pid : null} S={S} upTo={S.last ? S.last.r - (falling ? 1 : 0) : 0} /> : null;
   const ranking = (limit, pres) => <Ranking L={L} lang={lang} rows={rows} me={pid} start={startCents(S.cfg)} deduct={S.cfg.penalty === "deduct"} limit={limit} presence={pres} />;
   const myRow = rows.find(r => r.id === pid);
   const pickLang = x => { setLang(x); lsSet("lang", x); };
@@ -1003,7 +1041,7 @@ function App() {
         <span className="small up">{flash || (conn === "online" ? L.sync : "")}</span></div>
       {session}
       {tab === "ses" ? <div>
-        {phase === "run" && S.mode === "shared" && <div className="card center"><Coin id={now() >= S.nextAt && !falling ? "a" + S.round : S.last ? S.last.r : 0} face={S.last ? S.last.o : "H"} mode={falling || (since < TOSS_MS + SHOW_MS && now() < S.nextAt) ? "drop" : now() >= S.nextAt ? "air" : ""} ms={TOSS_MS - 100} />
+        {phase === "run" && S.mode === "shared" && <div className="card center"><Coin id={now() >= S.nextAt && !falling ? "a" + S.round : S.last ? S.last.r : 0} face={S.last ? S.last.o : "H"} mode={falling || (since < times.all && now() < S.nextAt) ? "drop" : now() >= S.nextAt ? "air" : ""} times={times} />
           <div className="result">{falling || now() >= S.nextAt ? L.tossing : S.last ? `${L.round} ${S.last.r}: ${L[S.last.o]}` : L.firstToss}</div></div>}
         {!solo && S.shown && <div className="card"><h3>{L.hist}</h3><Seq s={S.shown} /></div>}
         {graph}
@@ -1014,7 +1052,7 @@ function App() {
           <Row t={L.own} d={L.ownD}><button className={"btn sm " + (cfg.mode === "own" ? "sel" : "")} aria-pressed={cfg.mode === "own"} aria-label={L.own} onClick={() => saveCfg({ mode: "own" })}>{cfg.mode === "own" ? "✓" : "○"}</button></Row>
           <Row t={L.shared} d={L.sharedD}><button className={"btn sm " + (cfg.mode === "shared" ? "sel" : "")} aria-pressed={cfg.mode === "shared"} aria-label={L.shared} onClick={() => saveCfg({ mode: "shared" })}>{cfg.mode === "shared" ? "✓" : "○"}</button></Row>
           <Row t={<span>{L.duration}<span className="tag">{L.live}</span></span>} d={L.durD(phase === "run" && S.total ? S.total : Math.max(1, Math.floor(cfg.durationMin * 60 / cfg.tossSec)), phase === "run")}>{num("durationMin", 1, 180, 1, L.min("").trim(), L.duration)}</Row>
-          <Row t={<span>{L.every}<span className="tag">{L.live}</span></span>} d={L.tossD}>{num("tossSec", 5, 300, 5, L.sec("").trim(), L.every)}</Row></div>
+          <Row t={<span>{L.every}<span className="tag">{L.live}</span></span>} d={L.tossD}>{num("tossSec", 0.5, 300, 0.5, L.sec("").trim(), L.every)}</Row></div>
         <div className="card"><h3>{L.s3}</h3>
           <Row t={L.rR} d={L.rRD}>{sw("allowRestart", L.rR)}</Row>
           {cfg.allowRestart && <Row stack t={L.rP}><select aria-label={L.rP} value={cfg.penalty} onChange={e => saveCfg({ penalty: e.target.value })}>{Object.entries(L.pen).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Row>}
@@ -1038,7 +1076,7 @@ function App() {
       <h2>{L.how}</h2><Instructions L={L} cfg={cfg} />
       <h3 style={{ marginTop: 20 }}>{L.inRoom(players.length)}</h3><div>{players.map(([id, p]) => <span key={id} className={"pill " + (id === pid ? "me" : presence[id] ? "" : "off")}>{p.name}</span>)}</div>
       <div style={{ marginTop: 14 }}><button className="link" onClick={leave}>{L.leave}</button></div></div>, true);
-    if (phase === "finished" && !(since < TOSS_MS + SHOW_MS && me.playing)) {
+    if (phase === "finished" && !(since < times.all && me.playing)) {
       const ranked = rows.filter(r => !r.bot && !r.out).sort((a, b) => b.score - a.score);
       const place = myRow ? ranked.filter(r => r.score > myRow.score).length + 1 : 0;
       return page(<div><div className="card center"><h1>{L.over}</h1>{myRow && <div><div className="result">{myRow.out ? L.noRank : L.myRank(place, ranked.length)}</div><p className="tnum">{fmt(me.cap)}</p></div>}<p className="muted">{L.waitNext}</p></div>
